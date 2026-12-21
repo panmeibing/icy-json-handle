@@ -1,0 +1,1281 @@
+// viewer.js — JSON-handle 风格 UI + 虚拟滚动内核。
+// 交互对齐 JSON-handle：
+//   · 点击节点 → 选中（.cur 蓝底白字）+ 右侧面板显示 Path / Key / Value
+//   · 悬停节点 → 底部 #pathTips 显示该节点路径
+//   · 点击箭头 / 双击行 → 折叠/展开；面板按钮 定位当前 / 折叠当前 / 展开当前 / 折叠全部 / 展开全部
+//   · 面板支持"修改"节点值 + 撤销/前进
+//   · 开关：显示值 / 显示数组长度 / 图标 / 文件夹风格
+// 性能内核不变：Worker/后台解析 + 扁平行模型 + 虚拟滚动（只渲染视口 ±BUFFER 行）。
+(() => {
+  'use strict';
+  if (window.__ICY_VIEWER__) return;
+
+  const ROW_H = 28;      // 行高（20px 文本行 + 上下各 4px 选中内边距）
+  const BUFFER = 30;     // 视口上下额外渲染行数
+  const INDENT_W = 20;   // 每层缩进宽度（与 viewer.css 的 .icy-g 保持一致）
+  const K_KV = 0, K_OPEN_OBJ = 1, K_OPEN_ARR = 2, K_CLOSE = 3, K_EMPTY = 4;
+
+  const st = {
+    mounted: false, worker: null, rawText: '', url: '',
+    total: 0, kinds: null, indents: null, keys: null, previews: null,
+    close: null, parent: null, counts: null, depth: 0, parseMs: 0,
+    collapsed: new Set(),
+    isLast: null,              // Uint8Array：是否为父容器最后一个子节点（树形线用）
+    visible: null,            // Int32Array：渲染行号 → 模型行号
+    lineRefs: null,           // 主线程通道：行号 → 节点引用（取值 O(1)）
+    rootValue: null,          // 主线程通道的解析结果（用于"修改"）
+    blobUrl: null,
+    bgTried: false,
+    standalone: false,        // 独立窗口（扩展页面）模式：直接同源 Worker，不走 background/Blob 兜底
+    root: null, body: null, spacer: null, panel: null, pathTips: null, toastEl: null,
+    pathEl: null, keyEl: null, valueEl: null, linkEl: null, msgEl: null,
+    countEl: null, statsEl: null, rawBtn: null, searchInput: null,
+    undoBtn: null, redoBtn: null,
+    lastStart: -1, lastEnd: -1,
+    selLine: -1, selParts: [], selFlags: [], selValueText: '',
+    valueState: 'idle',       // idle | loading | ready | truncated | error
+    busy: false,              // 正在提交一次"修改"，期间禁止再次提交
+    rawBytes: -1,
+    opts: { showValue: true, showArrLeng: true, showIco: false, folderIco: false },
+    search: { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 },
+    history: [], hIndex: -1,
+    pending: new Map(), reqSeq: 0, reselectParts: null,
+    rawMode: false, parseFailed: false, panelMin: true,   // 面板默认收起（刷新后保持收起，节省横向空间）
+  };
+
+  const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC_MAP[c]);
+
+  window.__ICY_VIEWER__ = { mount };
+
+  // opts.standalone：独立窗口（standalone.html）以扩展页面身份运行 viewer
+  function mount(text, url, opts) {
+    if (st.mounted) return;
+    st.mounted = true;
+    st.standalone = !!(opts && opts.standalone);
+    st.rawText = String(text == null ? '' : text);
+    st.url = url || '';
+    st.rawBytes = -1;
+    buildDom();
+    startWorker();
+  }
+
+  /* ---------------- DOM 构建（布局对齐 JSON-handle.html） ---------------- */
+
+  function buildDom() {
+    document.title = st.standalone
+      ? ('Icy JSON Handle' + (st.url ? ' · ' + st.url : ' · 独立窗口'))
+      : 'Icy JSON Handle';
+    const old = document.getElementById('icy-root');
+    if (old) old.remove();
+    const body = document.body;
+    while (body.firstChild) body.removeChild(body.firstChild);
+
+    const root = document.createElement('div');
+    root.id = 'icy-root';
+    root.innerHTML = `
+      <div class="icy-body" id="icy-body"><div class="icy-spacer" id="icy-spacer"></div></div>
+      <div class="icy-panel min" id="icy-panel">
+        <span class="icy-minbtn" id="icy-minbtn" title="展开面板"></span>
+        <div class="icy-valueAct">
+          <div class="icy-topBox">
+            <div class="icy-rowLine">
+              <span class="icy-inputTitle">Path:</span>
+              <input type="text" id="icy-path" readonly class="icy-textInput icy-auto" title="" />
+              <button id="icy-copypath" type="button" title="复制该节点路径">复制</button>
+            </div>
+            <div class="icy-rowLine">
+              <span class="icy-inputTitle">Key:</span>
+              <input type="text" id="icy-key" readonly class="icy-textInput icy-auto" title="" />
+              <button id="icy-copykey" type="button" title="复制该节点的键名">复制</button>
+            </div>
+          </div>
+          <textarea id="icy-value" class="icy-value-textarea" spellcheck="false"></textarea><br />
+          <div class="icy-bottomBox">
+            <a href="#" target="_blank" id="icy-link" class="icy-link">Link</a>
+            <button id="icy-save" type="button" title="把文本框内容写回该节点">修改</button>
+            <button id="icy-copy" type="button" title="复制该节点的值（字符串自动去引号）">复制值</button>
+            <button id="icy-undo" type="button" style="visibility:hidden;">⇽撤销</button>
+            <button id="icy-redo" type="button" style="visibility:hidden;">前进⇾</button>
+            <div class="icy-msgbox" id="icy-msgbox"></div>
+            <button id="icy-gotocur" type="button" title="滚动定位到当前选中的节点">定位当前</button>
+            <button id="icy-collapsecur" type="button" title="折叠当前选中的节点（选中叶子节点时折叠其父容器）">折叠当前</button>
+            <button id="icy-expandcur" type="button" title="全部折叠后，只展开当前节点及其祖先">展开当前</button>
+            <button id="icy-collapseall" type="button" title="折叠全部节点">折叠全部</button>
+            <button id="icy-expandall" type="button" title="展开全部节点">展开全部</button>
+            <div class="icy-opts">
+              <input type="checkbox" id="icy-opt-value" checked /><label for="icy-opt-value">显示值</label>
+              <input type="checkbox" id="icy-opt-leng" checked /><label for="icy-opt-leng">显示数组长度</label>
+              <input type="checkbox" id="icy-opt-ico" /><label for="icy-opt-ico">图标</label>
+              <span id="icy-folderbox" style="visibility:hidden;"><input type="checkbox" id="icy-opt-folder" /><label for="icy-opt-folder">文件夹风格</label></span>
+            </div>
+            <div class="icy-tools2">
+              <input type="text" id="icy-q" placeholder="搜索键名或值 (/ 聚焦)" spellcheck="false" />
+              <button id="icy-prev" type="button" title="上一个 (Shift+Enter)">↑</button>
+              <button id="icy-next" type="button" title="下一个 (Enter)">↓</button>
+              <span class="icy-count" id="icy-count"></span>
+              <button id="icy-raw" type="button" title="查看原始文本">原始</button>
+            </div>
+            <div class="icy-stats" id="icy-stats">解析中…</div>
+          </div>
+        </div>
+      </div>
+      <div class="icy-pathTips" id="icy-pathtips"></div>
+      <div class="icy-toast" id="icy-toast"></div>`;
+    document.body.appendChild(root);
+
+    const q = (sel) => root.querySelector(sel);
+    st.root = root;
+    st.body = q('#icy-body');
+    st.spacer = q('#icy-spacer');
+    st.panel = q('#icy-panel');
+    st.pathTips = q('#icy-pathtips');
+    st.toastEl = q('#icy-toast');
+    st.pathEl = q('#icy-path');
+    st.keyEl = q('#icy-key');
+    st.valueEl = q('#icy-value');
+    st.linkEl = q('#icy-link');
+    st.msgEl = q('#icy-msgbox');
+    st.countEl = q('#icy-count');
+    st.statsEl = q('#icy-stats');
+    st.rawBtn = q('#icy-raw');
+    st.searchInput = q('#icy-q');
+    st.undoBtn = q('#icy-undo');
+    st.redoBtn = q('#icy-redo');
+    wireEvents(q);
+  }
+
+  function wireEvents(q) {
+    // 面板最小化 / 还原
+    const applyPanelState = () => {
+      st.panel.classList.toggle('min', st.panelMin);
+      st.body.classList.toggle('panel-open', !st.panelMin);
+      q('#icy-minbtn').title = st.panelMin ? '展开面板' : '收起面板';
+    };
+    const togglePanel = () => {
+      st.panelMin = !st.panelMin;
+      applyPanelState();
+      render(true);
+    };
+    applyPanelState(); // 初始状态与 st.panelMin 保持一致（默认收起）
+    q('#icy-minbtn').addEventListener('click', (e) => { e.stopPropagation(); togglePanel(); });
+    // 收起后整个小方块都可点（按钮之外的边角也有效）
+    st.panel.addEventListener('click', (e) => { if (st.panelMin && e.target === st.panel) togglePanel(); });
+
+    // 树：点击 / 悬停
+    st.spacer.addEventListener('click', onRowsClick);
+    st.spacer.addEventListener('mouseover', (e) => {
+      const row = e.target.closest('.icy-row');
+      if (!row) { st.pathTips.textContent = ''; return; }
+      const info = pathInfoOf(+row.dataset.i);
+      st.pathTips.textContent = pathString(info.parts, info.flags);
+    });
+    st.spacer.addEventListener('mouseleave', () => { st.pathTips.textContent = ''; });
+
+    // 滚动 → rAF 节流增量渲染
+    let tick = false;
+    st.body.addEventListener('scroll', () => {
+      if (!tick) {
+        tick = true;
+        requestAnimationFrame(() => { tick = false; render(false); });
+      }
+    });
+    window.addEventListener('resize', () => render(true));
+
+    // 面板按钮
+    q('#icy-copy').addEventListener('click', copySelectedValue);
+    q('#icy-copypath').addEventListener('click', copySelectedPath);
+    q('#icy-copykey').addEventListener('click', copySelectedKey);
+    q('#icy-save').addEventListener('click', doSave);
+    st.undoBtn.addEventListener('click', doUndo);
+    st.redoBtn.addEventListener('click', doRedo);
+    q('#icy-gotocur').addEventListener('click', gotoCur);
+    q('#icy-collapsecur').addEventListener('click', collapseCur);
+    q('#icy-expandcur').addEventListener('click', expandCur);
+    q('#icy-collapseall').addEventListener('click', () => applyCollapse(0));
+    q('#icy-expandall').addEventListener('click', () => applyCollapse(null));
+
+    // 开关
+    q('#icy-opt-value').addEventListener('change', (e) => {
+      st.opts.showValue = e.target.checked;
+      st.root.classList.toggle('icy-hideValue', !st.opts.showValue);
+    });
+    q('#icy-opt-leng').addEventListener('change', (e) => {
+      st.opts.showArrLeng = e.target.checked;
+      st.root.classList.toggle('icy-hideLeng', !st.opts.showArrLeng);
+    });
+    q('#icy-opt-ico').addEventListener('change', (e) => {
+      st.opts.showIco = e.target.checked;
+      st.root.classList.toggle('icy-showIco', st.opts.showIco);
+      q('#icy-folderbox').style.visibility = st.opts.showIco ? 'visible' : 'hidden';
+    });
+    q('#icy-opt-folder').addEventListener('change', (e) => {
+      st.opts.folderIco = e.target.checked;
+      st.root.classList.toggle('icy-folderIco', st.opts.folderIco);
+    });
+
+    // 搜索
+    let deb = 0;
+    st.searchInput.addEventListener('input', () => {
+      clearTimeout(deb);
+      deb = setTimeout(() => doSearch(st.searchInput.value.trim()), 250);
+    });
+    st.searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+      if (e.key === 'Escape') { st.searchInput.value = ''; doSearch(''); st.searchInput.blur(); }
+    });
+    q('#icy-prev').addEventListener('click', () => step(-1));
+    q('#icy-next').addEventListener('click', () => step(1));
+    st.rawBtn.addEventListener('click', toggleRaw);
+
+    // 在输入框/可编辑区域里打字时不抢 '/' 快捷键（面板的值文本域、搜索框、宿主页面输入框等）
+    const isEditable = (el) => {
+      if (!el || !el.tagName) return false;
+      return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' ||
+        el.tagName === 'SELECT' || el.isContentEditable === true;
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+      if (st.rawMode) return;
+      if (isEditable(document.activeElement) || isEditable(e.target)) return;
+      e.preventDefault();
+      // 搜索框在面板里：面板收起时先展开，否则 focus() 对 display:none 元素无效
+      if (st.panelMin) togglePanel();
+      st.searchInput.focus();
+    });
+  }
+
+  /* ---------------- 解析：三层通道 ----------------
+     1. Blob Worker（fetch 扩展脚本文本拼同源 Blob，性能最好）
+     2. background service worker（chrome.runtime 消息，扩展源上解析，最可靠）
+     3. 主线程 core.js（content script 注入，最后兜底） */
+
+  function icyLog() {
+    try {
+      const args = Array.prototype.slice.call(arguments);
+      args.unshift('[Icy JSON]');
+      console.log.apply(console, args);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function attachWorker(w, onFail) {
+    st.worker = w;
+    w.onmessage = (ev) => { revokeBlob(); onWorkerMsg(ev); };
+    w.onerror = (e) => {
+      icyLog('Worker 内部错误，转备用通道:', (e && e.message) || 'unknown');
+      try { w.terminate(); } catch (e2) { /* 忽略 */ }
+      st.worker = null;
+      revokeBlob();
+      flushPending('解析通道中断，请重试');
+      onFail();
+    };
+  }
+
+  function startWorker() {
+    icyLog('JSON 页面, 文本大小:', fmtBytes(st.rawText.length),
+      '| 主线程 core 已注入:', typeof window.__ICY_CORE__ !== 'undefined');
+
+    // 独立窗口运行在扩展页面（chrome-extension://）：与 src/worker.js 同源，可直接加载，
+    // 无需 Blob 拼装；也不能走 background 兜底（其缓存按 tabId 区分，扩展窗口没有 tabId 会串缓存），
+    // Worker 失败时直接用页面已加载的 core.js 在主线程解析。
+    if (st.standalone) {
+      let w = null;
+      try {
+        w = new Worker(chrome.runtime.getURL('src/worker.js'));
+        icyLog('独立窗口 Worker 创建成功');
+      } catch (e) {
+        icyLog('独立窗口 Worker 创建失败，转主线程解析:', e.message);
+      }
+      if (w) {
+        attachWorker(w, startMainThread);
+        w.postMessage({ type: 'parse', text: st.rawText });
+        return;
+      }
+      startMainThread();
+      return;
+    }
+
+    const coreUrl = chrome.runtime.getURL('src/core.js');
+    const workerUrl = chrome.runtime.getURL('src/worker.js');
+    Promise.all([fetchText(coreUrl), fetchText(workerUrl)])
+      .then(([coreText, workerText]) => {
+        let w = null;
+        try {
+          const blob = new Blob([coreText + '\n' + workerText], { type: 'text/javascript' });
+          st.blobUrl = URL.createObjectURL(blob);
+          w = new Worker(st.blobUrl);
+          icyLog('Blob Worker 创建成功');
+        } catch (e) {
+          icyLog('Blob Worker 创建失败（可能被页面 CSP 拦截），转后台解析:', e.message);
+          w = null;
+        }
+        if (w) {
+          attachWorker(w, startBackground);
+          w.postMessage({ type: 'parse', text: st.rawText });
+          return;
+        }
+        startBackground();
+      })
+      .catch((e) => {
+        icyLog('fetch 扩展脚本失败，转后台解析:', (e && e.message) || e);
+        startBackground();
+      });
+  }
+
+  function revokeBlob() {
+    if (!st.blobUrl) return;
+    try { URL.revokeObjectURL(st.blobUrl); } catch (e) { /* 忽略 */ }
+    st.blobUrl = null;
+  }
+
+  // 通道中断时把悬挂中的请求全部回调掉，避免面板永远停在"加载中…"
+  function flushPending(errMsg) {
+    if (!st.pending.size) return;
+    const items = Array.from(st.pending.values());
+    st.pending.clear();
+    for (const p of items) {
+      try {
+        if (p.kind === 'replace') p.fn(errMsg || '解析通道中断', null);
+        else p.fn(null);
+      } catch (e) { /* 忽略单个回调异常 */ }
+    }
+  }
+
+  function fetchText(url) {
+    return fetch(url).then((resp) => {
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      return resp.text();
+    });
+  }
+
+  function startBackground() {
+    if (st.bgTried) { startMainThread(); return; }
+    st.bgTried = true;
+    icyLog('使用 background service worker 解析');
+    try {
+      chrome.runtime.sendMessage({ type: 'icy-parse', text: st.rawText }, (resp) => {
+        const err = chrome.runtime.lastError;
+        if (err || !resp) {
+          icyLog('后台解析不可用，转主线程:', err ? err.message : '无响应');
+          startMainThread();
+          return;
+        }
+        if (resp.type === 'error') { showParseError(resp.message); return; }
+        icyLog('后台解析完成: ' + resp.total.toLocaleString() + ' 行, ' + Math.round(resp.parseMs) + 'ms');
+        onParsed(resp);
+      });
+    } catch (e) {
+      icyLog('后台消息发送异常，转主线程:', e.message);
+      startMainThread();
+    }
+  }
+
+  function startMainThread() {
+    const C = window.__ICY_CORE__;
+    if (!C) {
+      showFatal('无法加载解析核心：Worker / 后台 / 主线程三条通道均失败。' +
+        '请按 F12 打开控制台，把 [Icy JSON] 开头的日志发给开发者。');
+      return;
+    }
+    icyLog('使用主线程 core.js 解析');
+    setTimeout(() => {
+      try {
+        const t0 = performance.now();
+        let value;
+        try {
+          value = JSON.parse(st.rawText);
+        } catch (err) {
+          showParseError(String((err && err.message) || err));
+          return;
+        }
+        const parseMs = performance.now() - t0;
+        const t1 = performance.now();
+        const m = C.flatten(value);
+        const flattenMs = performance.now() - t1;
+        st.rootValue = value;
+        st.lineRefs = m.refs;
+        onParsed({
+          total: m.total, depth: m.depth, parseMs, flattenMs,
+          keys: m.keys, previews: m.previews,
+          kinds: m.kinds, indents: m.indents, close: m.close, parent: m.parent, counts: m.counts,
+        });
+      } catch (e) {
+        showFatal('主线程解析失败：' + e.message);
+      }
+    }, 30);
+  }
+
+  function onWorkerMsg(e) {
+    const m = e.data || {};
+    if (m.type === 'error') { showParseError(m.message); return; }
+    if (m.type === 'parsed') { onParsed(m); return; }
+    if (m.type === 'subtree-result' || m.type === 'replace-result') {
+      const p = st.pending.get(m.id);
+      st.pending.delete(m.id);
+      if (!p) return;
+      if (m.type === 'subtree-result') p.fn(m.text);
+      else p.fn(m.ok ? null : m.message, m.model || null);
+    }
+  }
+
+  // onParsed(m, pre)：pre 为"修改"前的现场信息（用于折叠状态重映射）
+  function onParsed(m, pre) {
+    st.parseFailed = false;
+    st.total = m.total;
+    st.depth = m.depth; st.parseMs = m.parseMs;
+    st.keys = m.keys; st.previews = m.previews;
+    st.kinds = m.kinds instanceof Uint8Array ? m.kinds : Uint8Array.from(m.kinds);
+    st.indents = m.indents instanceof Int32Array ? m.indents : Int32Array.from(m.indents);
+    st.close = m.close instanceof Int32Array ? m.close : Int32Array.from(m.close);
+    st.parent = m.parent instanceof Int32Array ? m.parent : Int32Array.from(m.parent);
+    st.counts = m.counts instanceof Int32Array ? m.counts : Int32Array.from(m.counts);
+    if (pre) remapCollapsed(pre);
+    st.selLine = -1;
+    computeLast();
+    rebuildVisible();
+    updateStats();
+    render(true);
+  }
+
+  // 修改 / 撤销 / 前进后行号会整体偏移，折叠状态必须跟着重映射，
+  // 否则原来折叠的节点会"跑到"别的节点上。
+  function remapCollapsed(pre) {
+    const { line, oldEnd, collapsed } = pre;
+    const isC = (i) =>
+      i >= 0 && i < st.total && (st.kinds[i] === K_OPEN_OBJ || st.kinds[i] === K_OPEN_ARR);
+    const newEnd = isC(line) ? st.close[line] : line;
+    const delta = newEnd - oldEnd;
+    const c = new Set();
+    for (const L of collapsed) {
+      if (L < line) { if (isC(L)) c.add(L); }
+      else if (L === line) { if (isC(line)) c.add(line); }
+      else if (L > oldEnd) { const n = L + delta; if (isC(n)) c.add(n); }
+      // 落在被替换子树内部（line < L <= oldEnd）的折叠状态直接丢弃
+    }
+    st.collapsed = c;
+  }
+
+  /* ---------------- 行模型：可见行映射 ---------------- */
+
+  // 跳过被折叠区间；不渲染闭合行（JSON-handle 树形没有闭合括号行）
+  function rebuildVisible() {
+    const { kinds, close, total, collapsed } = st;
+    const vis = new Int32Array(total);
+    let n = 0, i = 0;
+    while (i < total) {
+      const k = kinds[i];
+      if (k === K_CLOSE) { i++; continue; }
+      vis[n++] = i;
+      if ((k === K_OPEN_OBJ || k === K_OPEN_ARR) && collapsed.has(i)) i = close[i] + 1;
+      else i++;
+    }
+    st.visible = vis.subarray(0, n);
+    st.lastStart = -1; st.lastEnd = -1;
+  }
+
+  function rowOfLine(li) {
+    const vis = st.visible;
+    let lo = 0, hi = vis.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const v = vis[mid];
+      if (v === li) return mid;
+      if (v < li) lo = mid + 1; else hi = mid - 1;
+    }
+    return -1;
+  }
+
+  /* ---------------- 虚拟滚动渲染 ---------------- */
+
+  function render(force) {
+    if (st.rawMode || !st.visible) return;
+    const totalRows = st.visible.length;
+    st.spacer.style.height = (totalRows * ROW_H) + 'px';
+
+    const top = st.body.scrollTop;
+    const h = st.body.clientHeight;
+    let start = Math.floor(top / ROW_H) - BUFFER;
+    let end = Math.ceil((top + h) / ROW_H) + BUFFER;
+    if (start < 0) start = 0;
+    if (end > totalRows) end = totalRows;
+    if (!force && start === st.lastStart && end === st.lastEnd) return;
+    st.lastStart = start; st.lastEnd = end;
+
+    let html = '';
+    for (let r = start; r < end; r++) html += rowHTML(r);
+    st.spacer.innerHTML = html;
+  }
+
+  function parentIsArray(i) {
+    const p = st.parent[i];
+    return p !== -1 && st.kinds[p] === K_OPEN_ARR;
+  }
+
+  function valType(p) {
+    if (p === 'null') return 'null';
+    if (p === 'true' || p === 'false') return 'boolean';
+    if (p.charAt(0) === '"') return 'string';
+    return 'number';
+  }
+
+  // 新版 JSON-handle 的字符串值不带引号：去掉首尾引号并反转义。
+  // 必须单次扫描处理转义（先扫 \\u 再扫 \\" 会把 "\\\\u0041" 这种字面反斜杠误转义）。
+  // 控制字符（\n \r \t \b \f）保持字面显示，避免破坏单行布局。
+  const UNESC = {
+    '"': '"', '\\': '\\', '/': '/',
+    b: '\\b', f: '\\f', n: '\\n', r: '\\r', t: '\\t',
+  };
+  function unquote(p) {
+    let s = p, tail = '';
+    if (s.charAt(s.length - 1) === '…') { tail = '…'; s = s.slice(0, -1); }
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
+      s = s.slice(1, -1).replace(/\\(u[0-9a-fA-F]{4}|.)/g, (m, g) => {
+        if (g.charAt(0) === 'u' && g.length === 5) {
+          const code = parseInt(g.slice(1), 16);
+          return isNaN(code) ? m : String.fromCharCode(code);
+        }
+        return Object.prototype.hasOwnProperty.call(UNESC, g) ? UNESC[g] : m;
+      });
+    }
+    return s + tail;
+  }
+
+  // 预计算每行是否为其父容器的最后一个子节点（树形线 └ 与竖线是否收尾要用）
+  function computeLast() {
+    const total = st.total, kinds = st.kinds, parent = st.parent;
+    const isLast = new Uint8Array(total);
+    const seen = new Uint8Array(total);
+    for (let i = total - 1; i >= 0; i--) {
+      if (kinds[i] === K_CLOSE) continue;
+      const p = parent[i];
+      if (p === -1) continue;
+      if (!seen[p]) { isLast[i] = 1; seen[p] = 1; }
+    }
+    st.isLast = isLast;
+  }
+
+  // 树形引导线：外层祖先决定竖线是否贯穿，本行父层决定 ├ / └
+  function guidesHTML(i) {
+    const depth = st.indents[i];
+    if (depth <= 0) return '';
+    const chain = [];
+    let p = st.parent[i];
+    while (p !== -1) { chain.push(p); p = st.parent[p]; }
+    chain.reverse(); // chain[k] = 缩进为 k 的祖先，chain[length-1] = 父行
+    let h = '';
+    for (let k = 0; k < chain.length - 1; k++) {
+      h += st.isLast[chain[k + 1]] ? '<span class="icy-g"></span>' : '<span class="icy-g on"></span>';
+    }
+    h += st.isLast[i] ? '<span class="icy-g end"></span>' : '<span class="icy-g mid"></span>';
+    return h;
+  }
+
+  function rowHTML(r) {
+    const i = st.visible[r];
+    const kind = st.kinds[i];
+    const key = st.keys[i];
+    const collapsible = kind === K_OPEN_OBJ || kind === K_OPEN_ARR;
+    const collapsed = collapsible && st.collapsed.has(i);
+    const inArray = parentIsArray(i);
+    const isRoot = st.parent[i] === -1;
+
+    let cls = 'icy-row';
+    if (i === st.selLine) cls += ' cur';
+    if (st.search.matchSet && st.search.matchSet.has(r)) cls += ' icy-match';
+    if (r === st.search.curRow) cls += ' icy-cur';
+
+    let h = `<div class="${cls}" data-i="${i}" data-r="${r}" style="top:${r * ROW_H}px">`;
+    h += guidesHTML(i);
+    h += `<span class="icy-elmBox">`;
+    h += collapsible
+      ? `<span class="icy-arrow ${collapsed ? 'closed' : 'open'}" data-act="toggle"></span>`
+      : `<span class="icy-arrow leaf"></span>`;
+
+    // 类型图标
+    let icoType = '';
+    if (kind === K_OPEN_OBJ) icoType = 'object';
+    else if (kind === K_OPEN_ARR) icoType = 'array';
+    else if (kind === K_EMPTY) icoType = st.previews[i] === '{}' ? 'object' : 'array';
+    else icoType = valType(st.previews[i]);
+    h += `<span class="icy-ico ${icoType}"></span>`;
+
+    h += `<span class="icy-elmSpan">`;
+    // 根节点显示 "JSON :"，数组内的叶子节点不显示下标键（对齐 JSON-handle）
+    if (isRoot) {
+      h += `<span class="icy-elm root-key">JSON</span><span class="icy-colon">:</span>`;
+    } else if (key !== null && !(inArray && !collapsible)) {
+      const kcls = inArray ? 'array-key' : '';
+      h += `<span class="icy-elm ${kcls}">${esc(key)}</span><span class="icy-colon">:</span>`;
+    }
+    if (kind === K_KV) {
+      const p = st.previews[i];
+      const t = valType(p);
+      h += `<span class="icy-value ${t}">${esc(t === 'string' ? unquote(p) : p)}</span>`;
+    } else if (kind === K_EMPTY) {
+      h += `<span class="icy-value icy-empty">${st.previews[i]}</span>`;
+    } else if (collapsed) {
+      h += `<span class="icy-more">…</span>`;
+    }
+    // 长度徽标：仅数组
+    if (kind === K_OPEN_ARR) h += `<span class="icy-array-leng">${st.counts[i]}</span>`;
+    h += `</span></span></div>`;
+    return h;
+  }
+
+  /* ---------------- 路径 ---------------- */
+
+  function pathInfoOf(i) {
+    const parts = [], flags = [];
+    let cur = i;
+    while (typeof cur === 'number' && cur >= 0 && cur < st.total) {
+      const k = st.keys[cur];
+      if (k !== null) {
+        const p = st.parent[cur];
+        parts.unshift(k);
+        // flags[i] = true 表示这一段是数组下标（区分对象里的数字键）
+        flags.unshift(p !== -1 && st.kinds[p] === K_OPEN_ARR);
+      }
+      cur = st.parent[cur];
+    }
+    return { parts, flags };
+  }
+
+  // JSON-handle 风格路径：data.items[0].name（非标识符键用 ["key"]）
+  // flags 缺省时按"纯数字即下标"的旧规则推断
+  function pathString(parts, flags) {
+    let s = '';
+    for (let n = 0; n < parts.length; n++) {
+      const p = parts[n];
+      const isIdx = flags ? !!flags[n] : /^\d+$/.test(p);
+      if (isIdx) s += '[' + p + ']';
+      else if (/^[a-zA-Z_$][\w$]*$/.test(p)) s += (s ? '.' : '') + p;
+      else s += '["' + p.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]';
+    }
+    return s;
+  }
+
+  function findLineByPath(parts) {
+    for (let i = 0; i < st.total; i++) {
+      if (st.kinds[i] === K_CLOSE) continue;
+      if (parts.length === 0) {
+        if (st.parent[i] === -1) return i;
+        continue;
+      }
+      if (st.keys[i] !== parts[parts.length - 1]) continue;
+      let cur = i, ok = true;
+      for (let p = parts.length - 1; p >= 0; p--) {
+        if (cur === -1 || st.keys[cur] !== parts[p]) { ok = false; break; }
+        cur = st.parent[cur];
+      }
+      // 路径段消耗完后必须正好停在根行（根行无键且无父节点）
+      if (ok && cur !== -1 && st.parent[cur] === -1 && st.keys[cur] === null) return i;
+    }
+    return -1;
+  }
+
+  /* ---------------- 选中与面板 ---------------- */
+
+  // 双击识别：单击会重渲染 DOM（节点被替换），原生 dblclick 可能丢失，
+  // 因此用「同一行 350ms 内两次单击」手动判定。
+  let lastClickLine = -1, lastClickTime = 0;
+  const DBL_MS = 350;
+
+  function onRowsClick(e) {
+    const row = e.target.closest('.icy-row');
+    if (!row) return;
+    const i = +row.dataset.i;
+    const kind = st.kinds[i];
+    const collapsible = kind === K_OPEN_OBJ || kind === K_OPEN_ARR;
+
+    const now = performance.now();
+    const isDouble = i === lastClickLine && now - lastClickTime < DBL_MS;
+    lastClickLine = isDouble ? -1 : i; // 三击不重复触发
+    lastClickTime = now;
+
+    const actEl = e.target.closest('[data-act]');
+    if (actEl && actEl.dataset.act === 'toggle' && collapsible) {
+      if (!isDouble) toggleLine(i); // 箭头快速连点两次只算一次
+      selectLine(i);
+      return;
+    }
+    // 双击整行 → 折叠 / 展开
+    if (isDouble && collapsible) {
+      toggleLine(i);
+      selectLine(i);
+      return;
+    }
+    selectLine(i);
+  }
+
+  function selectLine(i) {
+    st.selLine = i;
+    const info = pathInfoOf(i);
+    st.selParts = info.parts;
+    st.selFlags = info.flags;
+    render(true);
+    updatePanel();
+  }
+
+  // 输入框宽度随内容自适应：用一个隐藏 span 测量文本宽度，写回 input 的 width。
+  // 上限由 CSS 的 max-width 兜底（超出时 input 内部滚动，不撑破面板）。
+  let measureEl = null;
+  function fitInput(input) {
+    if (!input) return;
+    if (!measureEl) {
+      measureEl = document.createElement('span');
+      measureEl.setAttribute('aria-hidden', 'true');
+      measureEl.style.cssText =
+        'position:absolute;left:-99999px;top:0;visibility:hidden;white-space:pre;';
+      document.body.appendChild(measureEl);
+    }
+    const cs = getComputedStyle(input);
+    measureEl.style.font = cs.font || `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    measureEl.textContent = input.value || '';
+    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) +
+                parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+    input.style.width = Math.ceil(measureEl.offsetWidth + pad + 2) + 'px';
+    input.title = input.value;
+  }
+
+  function updatePanel() {
+    const i = st.selLine;
+    if (i < 0 || i >= st.total) {
+      st.pathEl.value = ''; st.keyEl.value = ''; st.valueEl.value = '';
+      fitInput(st.pathEl); fitInput(st.keyEl);
+      st.linkEl.style.display = 'none';
+      st.selValueText = '';
+      st.valueState = 'idle';
+      return;
+    }
+    st.pathEl.value = pathString(st.selParts, st.selFlags);
+    st.keyEl.value = st.keys[i] !== null ? st.keys[i] : '';
+    fitInput(st.pathEl); fitInput(st.keyEl);
+    st.linkEl.style.display = 'none';
+    st.valueEl.style.color = '';
+    st.valueEl.value = '加载中…';
+    st.selValueText = '';
+    st.valueState = 'loading';
+
+    requestValue(i, (text) => {
+      if (st.selLine !== i) return;
+      if (text == null) {
+        st.valueEl.value = '（无法获取该节点的值）';
+        st.valueState = 'error';
+        return;
+      }
+      const C = window.__ICY_CORE__;
+      st.selValueText = text;
+      st.valueEl.value = text;
+      st.valueState = C && C.isTruncated(text) ? 'truncated' : 'ready';
+      const t = text.trim();
+      if (/^"https?:\/\//.test(t)) {
+        st.linkEl.href = t.slice(1, -1);
+        st.linkEl.style.display = 'inline';
+      }
+    });
+  }
+
+  // 取节点完整值：Worker → 主线程 refs → background
+  function requestValue(i, cb) {
+    const id = ++st.reqSeq;
+    if (st.worker) {
+      st.pending.set(id, { fn: cb, kind: 'subtree' });
+      st.worker.postMessage({ type: 'subtree', id, line: i });
+      return;
+    }
+    if (st.lineRefs) { cb(valueTextOf(i)); return; }
+    st.pending.set(id, { fn: cb, kind: 'subtree' });
+    try {
+      chrome.runtime.sendMessage({ type: 'icy-subtree', id, line: i }, (resp) => {
+        const err = chrome.runtime.lastError;
+        const p = st.pending.get(id);
+        st.pending.delete(id);
+        if (p) p.fn(!err && resp ? resp.text : null);
+      });
+    } catch (e) {
+      st.pending.delete(id);
+      cb(null);
+    }
+  }
+
+  // 主线程通道：按行号直接取节点引用序列化（O(1)）
+  function valueTextOf(i) {
+    const C = window.__ICY_CORE__;
+    if (!C || !st.lineRefs || i < 0 || i >= st.lineRefs.length) return null;
+    try { return C.stringifyNode(st.lineRefs[i]); } catch (e) { return null; }
+  }
+
+  function copySelectedValue() {
+    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    if (st.valueState === 'loading') { showMsg('节点值仍在加载，请稍候再试'); return; }
+    if (st.valueState === 'error') { showMsg('无法获取该节点的值'); return; }
+    const raw = st.selValueText;
+    if (!raw) { showMsg('该节点没有可复制的值'); return; }
+    let t = raw;
+    if (t.length > 1 && t.charAt(0) === '"' && t.charAt(t.length - 1) === '"') t = t.slice(1, -1);
+    copyText(t, false);   // 空字符串也要复制（否则会误报"请先选择节点"）
+    flashCopied('#icy-copy');
+  }
+
+  function copySelectedPath() {
+    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    copyText(pathString(st.selParts, st.selFlags), false);
+    flashCopied('#icy-copypath');
+  }
+
+  function copySelectedKey() {
+    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    const k = st.keys[st.selLine];
+    if (k === null || k === undefined) { showMsg('该节点没有键名'); return; }
+    copyText(String(k), false);
+    flashCopied('#icy-copykey');
+  }
+
+  // 复制成功后按钮短暂变成"已复制"，1.2 秒后恢复原文案
+  const flashTimers = new Map();
+  function flashCopied(sel) {
+    const btn = st.root && st.root.querySelector(sel);
+    if (!btn) return;
+    if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+    btn.textContent = '已复制';
+    btn.classList.add('icy-copied');
+    clearTimeout(flashTimers.get(btn));
+    flashTimers.set(btn, setTimeout(() => {
+      btn.textContent = btn.dataset.label;
+      btn.classList.remove('icy-copied');
+    }, 1200));
+  }
+
+  /* ---------------- 折叠 / 展开 ---------------- */
+
+  function toggleLine(i) {
+    if (st.collapsed.has(i)) st.collapsed.delete(i);
+    else st.collapsed.add(i);
+    rebuildVisible();
+    remapSearch();
+    render(true);
+    updateCount();
+  }
+
+  function applyCollapse(minIndent) {
+    const c = new Set();
+    if (minIndent != null) {
+      for (let i = 0; i < st.total; i++) {
+        const k = st.kinds[i];
+        if ((k === K_OPEN_OBJ || k === K_OPEN_ARR) && st.indents[i] >= minIndent) c.add(i);
+      }
+    }
+    st.collapsed = c;
+    rebuildVisible();
+    remapSearch();
+    render(true);
+    updateCount();
+  }
+
+  // collapseCur：折叠当前选中节点；选中叶子/空节点时折叠其最近的容器祖先
+  function collapseCur() {
+    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    let target = st.selLine;
+    let k = st.kinds[target];
+    if (k !== K_OPEN_OBJ && k !== K_OPEN_ARR) {
+      let p = st.parent[target];
+      while (p !== -1 && st.kinds[p] !== K_OPEN_OBJ && st.kinds[p] !== K_OPEN_ARR) p = st.parent[p];
+      if (p === -1) { showMsg('当前节点没有可折叠的容器'); return; }
+      target = p;
+    }
+    if (st.collapsed.has(target)) { showMsg('当前节点已处于折叠状态'); return; }
+    if (rowOfLine(target) < 0) { showMsg('当前节点不可见，请先展开其上级节点'); return; }
+    showMsg('');
+    st.collapsed.add(target);
+    rebuildVisible();
+    remapSearch();
+    // 选中的叶子若被收进折叠区间，把选中移到被折叠的容器行上，避免选中行消失
+    if (rowOfLine(st.selLine) < 0) selectLine(target);
+    else render(true);
+    updateCount();
+  }
+
+  // expandCur：全部折叠后只展开当前节点及其祖先链
+  function expandCur() {
+    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    showMsg('');
+    const c = new Set();
+    for (let i = 0; i < st.total; i++) {
+      const k = st.kinds[i];
+      if (k === K_OPEN_OBJ || k === K_OPEN_ARR) c.add(i);
+    }
+    st.collapsed = c;
+    let p = st.parent[st.selLine];
+    while (p !== -1) { st.collapsed.delete(p); p = st.parent[p]; }
+    const k = st.kinds[st.selLine];
+    if (k === K_OPEN_OBJ || k === K_OPEN_ARR) st.collapsed.delete(st.selLine);
+    rebuildVisible();
+    remapSearch();
+    render(true);
+    updateCount();
+    gotoCur();
+  }
+
+  function gotoCur() {
+    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    showMsg('');
+    let r = rowOfLine(st.selLine);
+    if (r < 0) {
+      // 选中节点被折叠隐藏 → 展开祖先后定位
+      let p = st.parent[st.selLine];
+      while (p !== -1) { st.collapsed.delete(p); p = st.parent[p]; }
+      rebuildVisible();
+      remapSearch();
+      r = rowOfLine(st.selLine);
+      updateCount();
+    }
+    if (r >= 0) jumpTo(r);
+    render(true);
+  }
+
+  /* ---------------- 搜索 ---------------- */
+
+  function doSearch(q) {
+    if (!st.total) return;
+    const s = { q, lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 };
+    st.search = s;
+
+    if (q) {
+      const ql = q.toLowerCase();
+      const keys = st.keys, previews = st.previews, kinds = st.kinds;
+      for (let i = 0; i < st.total; i++) {
+        const k = keys[i];
+        const hitKey = k !== null && k.toLowerCase().includes(ql);
+        const hitVal =
+          (kinds[i] === K_KV || kinds[i] === K_EMPTY) &&
+          previews[i] !== '' && previews[i].toLowerCase().includes(ql);
+        if (hitKey || hitVal) s.lineMatches.push(i);
+      }
+      const parent = st.parent, collapsed = st.collapsed;
+      for (let n = 0; n < s.lineMatches.length; n++) {
+        let p = parent[s.lineMatches[n]];
+        while (p !== -1) { collapsed.delete(p); p = parent[p]; }
+      }
+    }
+
+    rebuildVisible();
+    remapSearch();
+    render(true);
+    updateCount();
+  }
+
+  // 折叠/展开/搜索重算后重建「可见命中」列表：
+  // 用 curLine 记住当前命中的模型行号，重映射后尽量停留在原来那一项上；
+  // 原命中项被折叠隐藏时，改取其后第一个可见命中；都没有才回到第一项。
+  function remapSearch() {
+    const s = st.search;
+    if (!s.lineMatches.length) {
+      s.rows = []; s.matchSet = null; s.idx = -1; s.curRow = -1; s.curLine = -1;
+      return;
+    }
+    s.rows = [];
+    for (const li of s.lineMatches) {
+      const r = rowOfLine(li);
+      if (r >= 0) s.rows.push(r);
+    }
+    s.matchSet = new Set(s.rows);
+    if (!s.rows.length) {
+      s.idx = -1; s.curRow = -1; s.curLine = -1;
+      return;
+    }
+    const curLine = s.curLine;
+    let idx = -1;
+    if (curLine >= 0) {
+      let after = -1;
+      for (let k = 0; k < s.rows.length; k++) {
+        const line = st.visible[s.rows[k]];
+        if (line === curLine) { idx = k; break; }
+        if (line > curLine) { after = k; break; }   // rows 按行号递增，首个更大的就是最近后继
+      }
+      if (idx === -1) idx = after;
+    }
+    if (idx === -1) idx = 0;
+    s.idx = idx;
+    s.curRow = s.rows[idx];
+    s.curLine = st.visible[s.curRow];
+  }
+
+  function step(d) {
+    const s = st.search;
+    if (!s.rows.length) return;
+    s.idx = (s.idx + d + s.rows.length) % s.rows.length;
+    s.curRow = s.rows[s.idx];
+    s.curLine = st.visible[s.curRow];
+    jumpTo(s.curRow);
+    updateCount();
+  }
+
+  function updateCount() {
+    const s = st.search;
+    if (!s.q) { st.countEl.textContent = ''; return; }
+    st.countEl.textContent = s.rows.length ? `${s.idx + 1}/${s.rows.length}` : '无结果';
+  }
+
+  function jumpTo(r) {
+    st.body.scrollTop = Math.max(0, r * ROW_H - st.body.clientHeight / 3);
+    render(true);
+  }
+
+  /* ---------------- 修改 / 撤销 / 前进 ---------------- */
+
+  function doSave() {
+    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    if (st.busy) { showMsg('上一个修改尚未完成，请稍候'); return; }
+    // 值还在加载 / 取不到 / 被截断时禁止写回，否则会把空串或截断文本写进文档
+    if (st.valueState === 'loading') { showMsg('节点值仍在加载，请稍候再试'); return; }
+    if (st.valueState === 'error') { showMsg('无法获取该节点的值，不能修改'); return; }
+    if (st.valueState === 'truncated') { showMsg('该节点超过 2MB，不支持在面板中编辑'); return; }
+    const before = st.selValueText;
+    const after = st.valueEl.value;
+    if (before === after) { showMsg('内容未变化'); return; }
+    const parts = st.selParts.slice();   // 异步回调里不能再读 st.selParts（可能已变）
+    st.reselectParts = parts.slice();
+    sendReplace(st.selLine, after, (err, model, info) => {
+      if (err) {
+        showMsg(err);
+        st.valueEl.style.color = 'red';
+        return;
+      }
+      st.history = st.history.slice(0, st.hIndex + 1);
+      st.history.push({ parts, before, after });
+      st.hIndex = st.history.length - 1;
+      updateHistoryButtons();
+      onReplaceDone(model, info);
+    });
+  }
+
+  function doUndo() {
+    const e = st.history[st.hIndex];
+    if (!e) return;
+    if (st.busy) { showMsg('上一个修改尚未完成，请稍候'); return; }
+    const li = findLineByPath(e.parts);
+    if (li < 0) { showMsg('找不到该节点，无法撤销'); return; }
+    st.reselectParts = e.parts.slice();
+    sendReplace(li, e.before, (err, model, info) => {
+      if (err) { showMsg(err); return; }
+      st.hIndex--;
+      updateHistoryButtons();
+      onReplaceDone(model, info);
+    });
+  }
+
+  function doRedo() {
+    const e = st.history[st.hIndex + 1];
+    if (!e) return;
+    if (st.busy) { showMsg('上一个修改尚未完成，请稍候'); return; }
+    const li = findLineByPath(e.parts);
+    if (li < 0) { showMsg('找不到该节点，无法重做'); return; }
+    st.reselectParts = e.parts.slice();
+    sendReplace(li, e.after, (err, model, info) => {
+      if (err) { showMsg(err); return; }
+      st.hIndex++;
+      updateHistoryButtons();
+      onReplaceDone(model, info);
+    });
+  }
+
+  function updateHistoryButtons() {
+    st.undoBtn.style.visibility = st.hIndex >= 0 ? 'visible' : 'hidden';
+    st.redoBtn.style.visibility = st.hIndex < st.history.length - 1 ? 'visible' : 'hidden';
+  }
+
+  function onReplaceDone(model, info) {
+    showMsg('');
+    // 异步修改期间用户可能已改选了别的节点：按"当前选中的路径"在替换后重新定位，
+    // 不能无条件把选中抢回被修改的节点；只有当前没有选中时才退回被修改节点。
+    const keepParts = st.selLine >= 0 && st.selParts ? st.selParts.slice() : null;
+    const editedParts = st.reselectParts || [];
+    onParsed(model, info);
+    // 行号已变，搜索结果必须重新计算，否则高亮与计数都会错位
+    if (st.search.q) doSearch(st.search.q);
+    let li = keepParts ? findLineByPath(keepParts) : -1;
+    if (li < 0) li = findLineByPath(editedParts);
+    st.reselectParts = null;
+    st.selLine = li;
+    if (li >= 0) {
+      const pi = pathInfoOf(li);
+      st.selParts = pi.parts;
+      st.selFlags = pi.flags;
+    } else {
+      st.selParts = [];
+      st.selFlags = [];
+    }
+    render(true);
+    updatePanel();
+  }
+
+  function sendReplace(line, text, cb) {
+    // 修改前的现场：被替换节点的结束行 + 当前折叠集合（用于修改后重映射折叠状态）
+    const k = st.kinds[line];
+    const info = {
+      line,
+      oldEnd: (k === K_OPEN_OBJ || k === K_OPEN_ARR) ? st.close[line] : line,
+      collapsed: new Set(st.collapsed),
+    };
+    st.busy = true;
+    const done = (err, model) => { st.busy = false; cb(err, model, info); };
+
+    const id = ++st.reqSeq;
+    if (st.worker) {
+      st.pending.set(id, { fn: done, kind: 'replace' });
+      st.worker.postMessage({ type: 'replace', id, line, text });
+      return;
+    }
+    if (st.rootValue) {
+      try {
+        const C = window.__ICY_CORE__;
+        const v = C.parseEditedText(text);
+        st.rootValue = C.replaceAt(st.rootValue, line, v);
+        const m = C.flatten(st.rootValue);
+        st.lineRefs = m.refs;
+        done(null, {
+          total: m.total, depth: m.depth, parseMs: 0, flattenMs: 0,
+          keys: m.keys, previews: m.previews,
+          kinds: m.kinds, indents: m.indents, close: m.close, parent: m.parent, counts: m.counts,
+        });
+      } catch (e) {
+        done(String((e && e.message) || e), null);
+      }
+      return;
+    }
+    st.pending.set(id, { fn: done, kind: 'replace' });
+    try {
+      chrome.runtime.sendMessage({ type: 'icy-replace', id, line, text }, (resp) => {
+        const err = chrome.runtime.lastError;
+        const p = st.pending.get(id);
+        st.pending.delete(id);
+        if (!p) return;
+        if (err || !resp) return p.fn(err ? err.message : '后台无响应', null);
+        p.fn(resp.ok ? null : resp.message, resp.model || null);
+      });
+    } catch (e) {
+      st.pending.delete(id);
+      done(e.message, null);
+    }
+  }
+
+  /* ---------------- 杂项 ---------------- */
+
+  // 切到原始文本视图（幂等）：解析失败时这是唯一能展示的视图
+  function showRawView() {
+    st.rawMode = true;
+    st.rawBtn.classList.add('icy-active');
+    st.spacer.style.display = 'none';
+    if (!st.body.querySelector('.icy-raw')) {
+      const p = document.createElement('pre');
+      p.className = 'icy-raw';
+      p.textContent = st.rawText;
+      st.body.appendChild(p);
+    }
+  }
+
+  function hideRawView() {
+    st.rawMode = false;
+    st.rawBtn.classList.remove('icy-active');
+    st.spacer.style.display = '';
+    const pre = st.body.querySelector('.icy-raw');
+    if (pre) pre.remove();
+    render(true);
+  }
+
+  function toggleRaw() {
+    if (st.rawMode) {
+      // 没有行模型时退回树视图只会是一片空白：保持原始文本并提示原因
+      if (st.parseFailed) { toast('无法解析，仅可查看原始文本'); return; }
+      if (!st.visible) { toast('正在解析，请稍候再切换回树视图'); return; }
+      hideRawView();
+    } else {
+      showRawView();
+    }
+  }
+
+  function showMsg(msg) {
+    st.msgEl.textContent = msg || '';
+    clearTimeout(st.msgTimer);
+    if (msg) st.msgTimer = setTimeout(() => { st.msgEl.textContent = ''; }, 4000);
+  }
+
+  function updateStats() {
+    st.statsEl.textContent =
+      `${fmtBytes(rawByteSize())} · ${st.total.toLocaleString()} 行 · 深度 ${st.depth} · 解析 ${Math.round(st.parseMs)}ms`;
+    // Chrome 单个元素高度上限约 3355 万像素，超出后虚拟滚动的定位会失真
+    if (st.visible && st.visible.length * ROW_H > 33000000) {
+      st.statsEl.textContent += ' · ⚠ 文档过大，滚动定位可能不精确';
+    }
+  }
+
+  // 原始文本字节数只算一次（每次"修改/撤销"都会重算统计，不能反复构造几十 MB 的 Blob）
+  function rawByteSize() {
+    if (st.rawBytes >= 0) return st.rawBytes;
+    let b;
+    try { b = new Blob([st.rawText]).size; } catch (e) { b = st.rawText.length; }
+    st.rawBytes = b;
+    return b;
+  }
+
+  function fmtBytes(n) {
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    if (n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+    return n + ' B';
+  }
+
+  function copyText(s, withToast) {
+    const done = () => {
+      if (withToast !== false) toast('已复制 ' + (s.length > 1024 ? (s.length / 1024).toFixed(1) + 'KB' : s.length + ' 字符'));
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(s).then(done, () => { legacyCopy(s); done(); });
+    } else {
+      legacyCopy(s);
+      done();
+    }
+  }
+
+  function legacyCopy(s) {
+    const ta = document.createElement('textarea');
+    ta.value = s;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) { /* 忽略 */ }
+    ta.remove();
+  }
+
+  function toast(msg) {
+    st.toastEl.textContent = msg;
+    st.toastEl.classList.add('show');
+    clearTimeout(st.toastTimer);
+    st.toastTimer = setTimeout(() => st.toastEl.classList.remove('show'), 1500);
+  }
+
+  function showErrorBox(title, msg, tip) {
+    const old = st.root.querySelector('.icy-error');
+    if (old) old.remove();
+    const div = document.createElement('div');
+    div.className = 'icy-error';
+    div.innerHTML =
+      `<span class="icy-err-close">☓</span>` +
+      `<div class="icy-err-title">${esc(title)}</div>` +
+      `<div class="icy-err-msg">${esc(msg)}</div>` +
+      (tip ? `<div class="icy-err-tip">${esc(tip)}</div>` : '');
+    div.querySelector('.icy-err-close').addEventListener('click', () => div.remove());
+    st.root.appendChild(div);
+  }
+
+  function showParseError(msg) {
+    st.parseFailed = true;
+    st.statsEl.textContent = '解析失败';
+    showErrorBox('JSON 解析失败', msg, '当前显示的是原始文本；修正数据后请刷新页面重新解析。');
+    showRawView();
+  }
+
+  function showFatal(msg) {
+    st.parseFailed = true;
+    showErrorBox('Icy JSON Handle 出错', msg, '请确认扩展以「加载已解压的扩展程序」方式安装。');
+  }
+})();

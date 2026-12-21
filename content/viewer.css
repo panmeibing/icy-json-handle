@@ -1,0 +1,519 @@
+/* viewer.css — 视觉风格对齐 JSON-handle（jsonH.css + tree.css），前缀 #icy-root 隔离宿主页面 */
+
+#icy-root {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  background-color: #fafaff;
+  color: #000;
+  font-family: Tahoma, arial, simsun;
+  font-size: 14px;
+  line-height: 24px;
+  --icy-guide: #dcdcec;
+  --icy-accent: #577cff;
+}
+
+#icy-root * { box-sizing: border-box; }
+
+/* ---------- 树（虚拟滚动行） ---------- */
+#icy-root .icy-body {
+  position: absolute;
+  top: 0; bottom: 28px; left: 0; right: 0;
+  overflow: auto;
+  padding: 1em 1em 0 1em;
+}
+#icy-root .icy-body.panel-open { padding-right: 540px; }
+#icy-root .icy-spacer { position: relative; min-width: 100%; }
+
+#icy-root .icy-row {
+  position: absolute;
+  left: 0; right: 0;
+  height: 28px;
+  line-height: 20px;
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+/* 树形引导线：每层一个 20px 的 .icy-g，竖线在 left:12px
+   .on   → 该层竖线贯穿整行（后续还有兄弟节点）
+   .mid  → 竖线 + 中间短横线（├，本行后面还有兄弟）
+   .end  → 竖线只到中点 + 短横线（└，本行是最后一个子节点）
+   无类名 → 不画线（该层子树已结束） */
+#icy-root .icy-g {
+  display: inline-block;
+  position: relative;
+  width: 20px;
+  height: 28px;
+  vertical-align: top;
+}
+#icy-root .icy-g.on::before,
+#icy-root .icy-g.mid::before,
+#icy-root .icy-g.end::before {
+  content: '';
+  position: absolute;
+  left: 12px;
+  width: 1px;
+  background-color: var(--icy-guide);
+}
+#icy-root .icy-g.on::before  { top: 0; bottom: 0; }
+#icy-root .icy-g.mid::before { top: 0; bottom: 0; }
+#icy-root .icy-g.end::before { top: 0; height: 50%; }
+#icy-root .icy-g.mid::after,
+#icy-root .icy-g.end::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  width: 8px;
+  top: 50%;
+  height: 1px;
+  background-color: var(--icy-guide);
+}
+#icy-root .icy-elmBox {
+  display: inline-block;
+  vertical-align: top;
+  cursor: pointer;
+}
+#icy-root .icy-row:hover .icy-elmSpan { font-weight: bold; }
+
+/* 折叠图标：新版 JSON-handle 的方框 ⊟ / ⊞（CSS 绘制）
+   方框 11×11（border-box，含边框）位于 left:1 top:8 → 中心 (6.5, 13.5)
+   展开 = 居中减号（5×1 位于 left:4 top:13），折叠 = 居中加号（5×5 盒子内画十字） */
+#icy-root .icy-arrow {
+  display: inline-block;
+  position: relative;
+  width: 14px;
+  height: 28px;
+  vertical-align: top;
+  cursor: pointer;
+}
+#icy-root .icy-arrow::before {
+  content: '';
+  position: absolute;
+  box-sizing: border-box;
+  left: 1px; top: 8px;
+  width: 11px; height: 11px;
+  border: 1px solid #a4a4b4;
+  border-radius: 2px;
+  background-color: #fff;
+}
+#icy-root .icy-arrow.open::after {
+  content: '';
+  position: absolute;
+  left: 4px; top: 13px;
+  width: 5px; height: 1px;
+  background-color: #8c8c9c;
+}
+/* 加号：横竖两笔都画在 5×5 的盒子内（背景会被元素自身盒子裁剪，不能越界） */
+#icy-root .icy-arrow.closed::after {
+  content: '';
+  position: absolute;
+  left: 4px; top: 11px;
+  width: 5px; height: 5px;
+  background:
+    linear-gradient(#8c8c9c, #8c8c9c) 0 2px / 5px 1px no-repeat,
+    linear-gradient(#8c8c9c, #8c8c9c) 2px 0 / 1px 5px no-repeat;
+}
+#icy-root .icy-arrow.leaf { cursor: default; }
+#icy-root .icy-arrow.leaf::before { display: none; }
+#icy-root .icy-arrow.leaf::after { display: none; }
+
+/* 类型图标（"图标"开关）
+   默认是带白色字形的彩色小标签：{} [] "" # ✓ ∅
+   勾选"文件夹风格"后，对象/数组换成带标签页的文件夹造型，并随折叠状态变化 */
+#icy-root .icy-ico {
+  display: none;
+  position: relative;
+  width: 16px; height: 13px;
+  /* 顶边 7px → 中心落在 13.5px，与折叠方框（top:8 + 11/2）同一水平线；
+     左边距 4px → 方框右缘（left:1 + 11）与图标之间留 6px 空隙 */
+  margin: 7px 5px 0 4px;
+  vertical-align: top;
+  border-radius: 3px;
+  font: bold 10px/13px Consolas, "Courier New", "Segoe UI Symbol", "Arial Unicode MS", monospace;
+  color: #fff;
+  text-align: center;
+  white-space: nowrap;
+}
+#icy-root.icy-showIco .icy-ico { display: inline-block; }
+#icy-root .icy-ico.object  { background-color: #5b8def; }
+#icy-root .icy-ico.array   { background-color: #3c9a2e; }
+#icy-root .icy-ico.string  { background-color: #f63; }
+#icy-root .icy-ico.number  { background-color: #cc00ff; }
+#icy-root .icy-ico.boolean { background-color: #09c; }
+#icy-root .icy-ico.null    { background-color: #a8a86a; }
+#icy-root .icy-ico.object::before  { content: '{}'; }
+#icy-root .icy-ico.array::before   { content: '[]'; }
+#icy-root .icy-ico.string::before  { content: '""'; }
+#icy-root .icy-ico.number::before  { content: '#'; }
+#icy-root .icy-ico.boolean::before { content: '\2713'; }
+#icy-root .icy-ico.null::before    { content: '\2205'; }
+
+/* 文件夹风格：对象/数组画成带标签页的文件夹 */
+#icy-root.icy-folderIco .icy-ico.object,
+#icy-root.icy-folderIco .icy-ico.array {
+  width: 19px; height: 12px;
+  /* 主体顶边 8px → 中心 14px（含上方 3px 标签页后整体视觉中心≈13.5px），左边距同上 */
+  margin: 8px 5px 0 4px;
+  border-radius: 0 3px 3px 3px;
+  font-size: 9px;
+  line-height: 12px;
+  letter-spacing: -1px;
+}
+#icy-root.icy-folderIco .icy-ico.object::after,
+#icy-root.icy-folderIco .icy-ico.array::after {
+  content: '';
+  position: absolute;
+  left: 0; top: -3px;
+  width: 8px; height: 3px;
+  background-color: inherit;
+  border-radius: 2px 2px 0 0;
+}
+/* 展开态：文件夹打开（颜色变浅），折叠态：文件夹合上（实心） */
+#icy-root.icy-folderIco .icy-arrow.open + .icy-ico.object,
+#icy-root.icy-folderIco .icy-arrow.open + .icy-ico.array {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.38), rgba(255, 255, 255, 0.38));
+}
+#icy-root.icy-folderIco .icy-arrow.closed + .icy-ico.object,
+#icy-root.icy-folderIco .icy-arrow.closed + .icy-ico.array {
+  background-image: linear-gradient(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.18));
+}
+
+#icy-root .icy-elmSpan {
+  display: inline-block;
+  margin: 0 0 0 1px;
+  padding: 4px 9px 4px 8px;
+  white-space: nowrap;
+  border-radius: 9px;
+}
+#icy-root .icy-elm { padding: 0 0 0 1px; white-space: nowrap; }
+#icy-root .icy-colon { color: #999; font-weight: normal; margin: 0 0 0 1px; white-space: pre; }
+#icy-root .icy-value { padding: 0 0 0 6px; white-space: nowrap; }
+
+/* 键名：绿色加粗（叶子与容器一致，对齐新版）；根节点标签深灰；数组下标粉色 */
+#icy-root .icy-elm { color: #2e9b2e; font-weight: bold; }
+#icy-root .icy-elm.root-key { color: #333; font-weight: bold; }
+#icy-root .icy-elm.array-key { color: #e272d6; font-weight: normal; }
+
+/* 值配色（与新版 JSON-handle 一致；字符串不带引号） */
+#icy-root .icy-value.string  { color: #f63; }
+#icy-root .icy-value.number  { color: #cc00ff; font-weight: bold; }
+#icy-root .icy-value.null    { color: #bb4; }
+#icy-root .icy-value.boolean { color: #09c; }
+#icy-root .icy-value.icy-empty { color: #999; }
+#icy-root .icy-more { color: #999; padding: 0 0 0 2px; }
+
+/* "显示值" 开关关闭时隐藏值 */
+#icy-root.icy-hideValue .icy-value,
+#icy-root.icy-hideValue .icy-colon { display: none; }
+
+/* 数组长度徽标（新版默认显示，仅数组） */
+#icy-root .icy-array-leng {
+  display: inline-block;
+  padding: 0 9px;
+  margin: 0 0 0 6px;
+  height: 19px;
+  line-height: 19px;
+  background-color: #ccc;
+  border-radius: 5px;
+  color: #fff;
+  font-weight: normal;
+  font-size: 12px;
+  vertical-align: 1px;
+}
+#icy-root.icy-hideLeng .icy-array-leng { display: none; }
+
+/* 选中节点：浅蓝紫圆角 + 白字（对齐新版 .cur） */
+#icy-root .icy-row.cur .icy-elmSpan {
+  background-color: #8ea2ff;
+  border-radius: 9px;
+  box-shadow: 0 1px 3px rgba(60, 60, 140, 0.28);
+  font-weight: bold;
+}
+#icy-root .icy-row.cur .icy-elmSpan * { color: #fff !important; }
+#icy-root .icy-row.cur .icy-array-leng { background-color: rgba(255, 255, 255, 0.35); color: #fff !important; }
+
+/* 搜索高亮 */
+#icy-root .icy-row.icy-match { background-color: #fff8c5; }
+#icy-root .icy-row.icy-cur { background-color: #ffe58a; }
+
+/* ---------- 底部路径提示条（#pathTips） ---------- */
+#icy-root .icy-pathTips {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 28px;
+  line-height: 26px;
+  background-color: #eee;
+  color: #666;
+  padding: 0 1em;
+  border-top: 1px solid #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 15;
+}
+
+/* ---------- 右侧悬浮面板（#panel） ---------- */
+#icy-root .icy-panel {
+  position: absolute;
+  right: 1em; top: 1em;
+  width: 512px;
+  height: auto;
+  max-height: calc(100% - 2em);
+  min-height: 300px;
+  padding: 12px 12px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  z-index: 10;
+  border: 1px solid #C8C8C8;
+  border-color: #e7e7f3 #c8c8d8 #c8c8d8 #e7e7f3;
+  background: #f3f5ff;
+  box-shadow: 4px 4px 9px rgba(0, 0, 50, 0.2), -3px -3px 30px rgba(88, 88, 188, 0.1) inset;
+  transition: height 0.2s ease-out, width 0.2s ease-out;
+  font-family: Tahoma, arial, simsun;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#icy-root .icy-panel.min {
+  width: 32px; height: 32px; min-height: 0;
+  padding: 0; overflow: hidden;
+  box-shadow: 1px 1px 5px rgba(0, 0, 50, 0.2);
+  cursor: pointer;
+}
+#icy-root .icy-panel.min .icy-valueAct { display: none; }
+/* 收起/展开按钮：CSS 绘制图标（不依赖字体字形），28×28 大点击区 */
+#icy-root .icy-minbtn {
+  position: absolute;
+  right: 2px; top: 2px;
+  width: 28px; height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 4px;
+  z-index: 2;
+  user-select: none;
+}
+#icy-root .icy-minbtn:hover { background-color: rgba(87, 124, 255, 0.14); }
+#icy-root .icy-minbtn::before {
+  content: '';
+  width: 12px; height: 12px;
+  background-color: #577cff;
+  clip-path: polygon(100% 0, 100% 100%, 0 0);   /* ◥ 面板展开时：点击收起到右上 */
+}
+#icy-root .icy-minbtn:hover::before { background-color: #3f66f0; }
+#icy-root .icy-panel.min .icy-minbtn { right: 2px; top: 2px; }
+#icy-root .icy-panel.min .icy-minbtn::before {
+  clip-path: polygon(0 100%, 0 0, 100% 100%);   /* ◣ 面板收起时：点击展开 */
+}
+
+/* 面板内容区：纵向 flex，文本框按 3:4 宽高比定高（空间不足时自动收缩） */
+#icy-root .icy-valueAct {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+#icy-root .icy-valueAct > br { display: none; }
+#icy-root .icy-topBox, #icy-root .icy-bottomBox { flex: 0 0 auto; }
+/* Path / Key 行：标题 + 自适应宽度输入框 + 复制按钮 */
+#icy-root .icy-rowLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+#icy-root .icy-inputTitle { flex: 0 0 auto; width: 3.2em; }
+#icy-root .icy-textInput {
+  flex: 0 1 auto;
+  min-width: 60px;
+  padding: 3px 6px;
+  border-radius: 2px;
+  border: 1px solid #b6b6c4;
+  font-family: Tahoma, arial, simsun;
+  font-size: 13px;
+  background-color: #e3e4e9;
+  color: #000;
+}
+#icy-root .icy-rowLine .icy-textInput { max-width: 360px; }
+#icy-root .icy-rowLine button { flex: 0 0 auto; margin: 0 !important; }
+#icy-root .icy-value-textarea {
+  outline: 0;
+  flex: 0 1 auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  min-height: 120px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid #b6b6c4;
+  border-right-color: #eef;
+  border-bottom-color: #eef;
+  border-radius: 2px;
+  font-family: Tahoma, arial, simsun;
+  font-size: 13px;
+  box-shadow: 1px 1px 6px rgba(33, 33, 98, 0.16) inset;
+  resize: none;
+  background: #fff;
+  color: #000;
+}
+#icy-root .icy-value-textarea:focus {
+  box-shadow: 1px 1px 12px rgba(53, 53, 118, 0.26) inset;
+  border: 1px solid #d0d0ed;
+  border-right-color: #ddf;
+  border-bottom-color: #ddf;
+}
+#icy-root .icy-link { display: none; margin-left: 8px; color: #577cff; }
+#icy-root .icy-link:hover { color: #87acff; }
+
+#icy-root button {
+  border-radius: 2px;
+  margin: 0.5em 0 0;
+  font-family: Tahoma, arial, simsun;
+  font-size: 13px;
+  border: 1px solid #b6b6c4;
+  background: #f0f0f4;
+  padding: 1px 8px 3px;
+  cursor: pointer;
+}
+#icy-root button:hover { border-color: #577cff; color: #577cff; }
+#icy-root button.icy-active { background: #577cff; color: #fff; border-color: #577cff; }
+/* 复制成功反馈：按钮短暂变绿 */
+#icy-root button.icy-copied,
+#icy-root button.icy-copied:hover {
+  background: #4a0;
+  border-color: #4a0;
+  color: #fff;
+}
+#icy-root .icy-msgbox {
+  color: red;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 14px;
+  min-height: 0;
+  padding: 0 24px 0 0;
+  text-align: right;
+}
+#icy-root .icy-msgbox:not(:empty) { padding-top: 2px; }
+#icy-root .icy-opts { margin-top: 6px; }
+#icy-root .icy-opts label { margin-right: 10px; cursor: pointer; }
+#icy-root .icy-tools2 { padding: 8px 1em 0 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#icy-root .icy-tools2 input[type="text"] {
+  width: 190px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #b6b6c4;
+  border-radius: 2px;
+  font-family: Tahoma, arial, simsun;
+  font-size: 13px;
+  background: #fff;
+}
+#icy-root .icy-count { color: #666; font-size: 12px; white-space: nowrap; }
+#icy-root .icy-stats { color: #888; font-size: 12px; margin-top: 6px; }
+
+/* ---------- 错误提示（对齐 #errorTips） ---------- */
+#icy-root .icy-error {
+  position: absolute;
+  left: 0; top: 0;
+  z-index: 23;
+  width: 560px;
+  max-width: 90%;
+  max-height: 98%;
+  overflow: auto;
+  border-radius: 6px;
+  box-shadow: 6px 5px 7px rgba(229, 163, 163, 0.4);
+  background-color: #ffecf1;
+  border: 1px solid #dbb2b2;
+  padding: 6px 10px 10px 2em;
+  font-family: Tahoma, arial, simsun;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#icy-root .icy-error .icy-err-close {
+  position: absolute; left: 6px; top: 4px;
+  font-size: 16px; cursor: pointer; color: #e96969;
+}
+#icy-root .icy-error .icy-err-close:hover { opacity: 0.6; }
+#icy-root .icy-error .icy-err-title { color: #b4465c; font-weight: bold; }
+#icy-root .icy-error .icy-err-msg { color: #b4465c; word-break: break-all; margin: 4px 0; }
+#icy-root .icy-error .icy-err-tip { color: #b4465c; font-size: 12px; }
+
+/* ---------- 原始文本视图 ---------- */
+#icy-root .icy-raw {
+  margin: 0;
+  padding: 4px 0;
+  white-space: pre;
+  font-family: Tahoma, arial, simsun;
+  font-size: 13px;
+  line-height: 20px;
+  color: #000;
+  user-select: text;
+}
+
+/* ---------- Toast ---------- */
+#icy-root .icy-toast {
+  position: absolute;
+  bottom: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #333;
+  color: #fff;
+  padding: 6px 14px;
+  border-radius: 4px;
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  z-index: 30;
+}
+#icy-root .icy-toast.show { opacity: 0.92; }
+
+/* ---------- 暗色模式（对齐 JSON-handle .dark 配色） ---------- */
+@media (prefers-color-scheme: dark) {
+  #icy-root {
+    background-color: #0e0900;
+    color: #dbe0f3;
+    --icy-guide: #2a2a2e;
+  }
+  #icy-root .icy-elmBox { border-left-color: #0e0900; }
+  #icy-root .icy-row:hover .icy-elmSpan { font-weight: bold; }
+  #icy-root .icy-elm { color: #6e9354; }
+  #icy-root .icy-elm.root-key { color: #bbb; }
+  #icy-root .icy-elm.array-key { color: #c77fb9; }
+  #icy-root .icy-arrow::before { background-color: #1c1c1f; border-color: #666; }
+  #icy-root .icy-arrow.open::after { background-color: #999; }
+  #icy-root .icy-arrow.closed::after {
+    background:
+      linear-gradient(#999, #999) 0 2px / 5px 1px no-repeat,
+      linear-gradient(#999, #999) 2px 0 / 1px 5px no-repeat;
+  }
+  #icy-root .icy-value.string  { color: #d3947f; }
+  #icy-root .icy-value.number  { color: #b474c4; }
+  #icy-root .icy-value.null    { color: #a7af5d; }
+  #icy-root .icy-value.boolean { color: #629fb3; }
+  #icy-root .icy-colon { color: #777; }
+  #icy-root .icy-array-leng { color: #777; background-color: #444; }
+  #icy-root .icy-row.cur .icy-elmSpan { background-color: #3a4c63; }
+  #icy-root .icy-row.icy-match { background-color: rgba(187, 128, 9, 0.35); }
+  #icy-root .icy-row.icy-cur { background-color: rgba(187, 128, 9, 0.6); }
+  #icy-root .icy-pathTips { background-color: #1c1c1f; color: #999; border-top-color: #2a2a2e; }
+  #icy-root .icy-panel {
+    background-color: #575a5d;
+    border-color: #676a6d #474a4d #474a4d #676a6d;
+    color: #dbe0f3;
+  }
+  #icy-root .icy-minbtn::before { background-color: #9db4ff; }
+  #icy-root .icy-minbtn:hover { background-color: rgba(255, 255, 255, 0.14); }
+  #icy-root .icy-minbtn:hover::before { background-color: #fff; }
+  #icy-root .icy-textInput { background-color: #3c3f42; color: #dbe0f3; border-color: #474a4d; }
+  #icy-root .icy-value-textarea { background: #2b2d30; color: #dbe0f3; border-color: #474a4d; }
+  #icy-root button { background: #4a4d50; color: #dbe0f3; border-color: #676a6d; }
+  #icy-root .icy-raw { color: #dbe0f3; }
+}

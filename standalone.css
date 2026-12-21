@@ -1,0 +1,170 @@
+/* standalone.css — 独立窗口入口页样式（只在扩展页面生效，与宿主网页无关） */
+
+:root { color-scheme: light dark; }
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fafaff;
+  color: #222;
+  font-family: Tahoma, arial, "Microsoft YaHei", simsun, sans-serif;
+  font-size: 14px;
+}
+
+.sa-wrap { width: min(880px, 100%); }
+
+.sa-head h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  letter-spacing: 0.2px;
+  color: #33415c;
+}
+.sa-head p {
+  margin: 0 0 16px;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.sa-card {
+  background: #fff;
+  border: 1px solid #dcdfef;
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: 0 6px 24px rgba(60, 60, 140, 0.08);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.sa-card.dragover {
+  border-color: #577cff;
+  box-shadow: 0 0 0 3px rgba(87, 124, 255, 0.18);
+}
+
+.sa-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.sa-url-box {
+  display: flex;
+  flex: 1 1 320px;
+  gap: 8px;
+}
+#sa-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #b6b6c4;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+#sa-url:focus, #sa-input:focus {
+  outline: none;
+  border-color: #577cff;
+  box-shadow: 0 0 0 2px rgba(87, 124, 255, 0.16);
+}
+
+#sa-input {
+  display: block;
+  width: 100%;
+  height: min(46vh, 420px);
+  min-height: 180px;
+  padding: 12px;
+  border: 1px solid #b6b6c4;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font-family: Consolas, "Courier New", "Microsoft YaHei", monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+
+.sa-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.sa-msg {
+  flex: 1 1 auto;
+  min-height: 18px;
+  color: #d64545;
+  font-size: 13px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.sa-btn {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #b6b6c4;
+  border-radius: 4px;
+  background: #f0f0f4;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.sa-btn:hover:not(:disabled) { border-color: #577cff; color: #577cff; }
+.sa-btn:disabled { opacity: 0.55; cursor: default; }
+.sa-btn.sa-primary {
+  background: #577cff;
+  border-color: #577cff;
+  color: #fff;
+  font-weight: bold;
+  padding: 0 22px;
+}
+.sa-btn.sa-primary:hover:not(:disabled) { background: #4169f0; color: #fff; }
+
+.sa-tip {
+  margin: 12px 2px 0;
+  color: #8a90a2;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  body { background: #14161a; color: #dbe0f3; }
+  .sa-head h1 { color: #e8ecff; }
+  .sa-head p { color: #9aa0b4; }
+  .sa-card {
+    background: #1e2127;
+    border-color: #343844;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  }
+  .sa-card.dragover {
+    border-color: #7d9bff;
+    box-shadow: 0 0 0 3px rgba(125, 155, 255, 0.22);
+  }
+  #sa-url, #sa-input {
+    background: #15171c;
+    border-color: #454a57;
+  }
+  .sa-btn {
+    background: #2a2e36;
+    border-color: #4a4f5d;
+  }
+  .sa-btn.sa-primary {
+    background: #577cff;
+    border-color: #577cff;
+  }
+  .sa-btn.sa-primary:hover:not(:disabled) { background: #4169f0; }
+  .sa-tip { color: #7f8699; }
+  .sa-msg { color: #ff8b8b; }
+}

@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Icy JSON Handle</title>
+<link rel="icon" type="image/png" href="/icons/icon48.png">
+<link rel="stylesheet" href="/content/viewer.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #fafaff; }
+</style>
+</head>
+<body>
+<script>
+  // 截图专用 harness：用本地静态服务模拟独立窗口（chrome-extension://）环境。
+  // 仅替代 chrome.runtime.getURL 的路径解析；解析、渲染、交互全部是扩展真实代码。
+  window.chrome = window.chrome || {};
+  window.chrome.runtime = {
+    getURL: function (p) { return '/' + String(p).replace(/^\/+/, ''); },
+    sendMessage: function () { throw new Error('screenshot harness: background channel unavailable'); },
+    get lastError() { return null; }
+  };
+</script>
+<script src="/src/core.js"></script>
+<script src="/content/viewer.js"></script>
+<script>
+(async () => {
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const params = new URLSearchParams(location.search);
+  const scene = params.get('scene') || 'tree';
+
+  async function waitFor(fn, timeout, label) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < (timeout || 20000)) {
+      try { const v = fn(); if (v) return v; } catch (e) { /* retry */ }
+      await sleep(50);
+    }
+    throw new Error('waitFor timeout: ' + (label || ''));
+  }
+
+  async function loadJson(path) {
+    const resp = await fetch(path, { cache: 'no-store' });
+    if (!resp.ok) throw new Error('fetch ' + path + ' -> ' + resp.status);
+    const text = await resp.text();
+    window.__ICY_VIEWER__.mount(text, path, { standalone: true });
+    await waitFor(() => {
+      const el = $('#icy-stats');
+      return el && /行 · 深度/.test(el.textContent);
+    }, 30000, 'stats');
+    await sleep(180);
+  }
+
+  function openPanel() {
+    if ($('#icy-panel').classList.contains('min')) $('#icy-minbtn').click();
+    return sleep(80);
+  }
+
+  function rowsByKey(key) {
+    return $$('.icy-row').filter((r) => {
+      const el = r.querySelector('.icy-elm');
+      return el && el.textContent.trim() === key;
+    });
+  }
+
+  function rowOfKey(key) {
+    const rows = rowsByKey(key);
+    if (!rows.length) throw new Error('row not found: ' + key);
+    return rows[0];
+  }
+
+  function clickRow(row) {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  }
+
+  async function waitPanelValue() {
+    await waitFor(() => {
+      const v = $('#icy-value');
+      return v && v.value && v.value !== '加载中…';
+    }, 15000, 'panel value');
+    await sleep(120);
+  }
+
+  async function run() {
+    if (scene === 'tree') {
+      await loadJson('/store/demo.json');
+      await openPanel();
+      clickRow(rowOfKey('homepage'));
+      await waitPanelValue();
+      await waitFor(() => $('#icy-link').style.display !== 'none', 5000, 'link shown');
+      await sleep(220);
+    } else if (scene === 'search') {
+      await loadJson('/store/demo.json');
+      await openPanel();
+      const q = $('#icy-q');
+      q.focus();
+      q.value = 'JSON';
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+      await waitFor(() => /\d+\/\d+/.test($('#icy-count').textContent), 6000, 'search count');
+      await waitFor(() => $$('.icy-row.icy-match').length > 0, 4000, 'search highlight');
+      // 选中一个非当前命中的节点，让右侧面板也有内容可看
+      clickRow(rowOfKey('sampleRows'));
+      await waitPanelValue();
+      await sleep(260);
+    } else if (scene === 'collapse') {
+      await loadJson('/store/demo.json');
+      await openPanel();
+      $('#icy-opt-ico').click();
+      $('#icy-opt-folder').click();
+      $('#icy-collapseall').click();
+      await sleep(120);
+      // 展开根节点 → 一级条目显示为折叠状态
+      $('.icy-row[data-i="0"] .icy-arrow').click();
+      await sleep(120);
+      clickRow(rowOfKey('orders'));
+      await sleep(80);
+      $('#icy-expandcur').click();
+      await waitPanelValue();
+      await sleep(320);
+    } else if (scene === 'large') {
+      await loadJson('/test/large-sample.json');
+      await openPanel();
+      const body = $('#icy-body');
+      body.scrollTop = 4200000;
+      body.dispatchEvent(new Event('scroll'));
+      await sleep(450);
+      // 选一个视口中部可见的叶子节点（city）
+      const rows = rowsByKey('city').filter((r) => {
+        const top = parseFloat(r.style.top) || 0;
+        return top > body.scrollTop + 120 && top < body.scrollTop + body.clientHeight - 160;
+      });
+      if (!rows.length) throw new Error('no visible city row after scroll');
+      clickRow(rows[0]);
+      await waitPanelValue();
+      await sleep(320);
+    } else {
+      throw new Error('unknown scene: ' + scene);
+    }
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    document.documentElement.dataset.sceneReady = '1';
+  }
+
+  run().catch((e) => {
+    document.documentElement.dataset.sceneError = String((e && e.stack) || e);
+    console.error(e);
+  });
+})();
+</script>
+</body>
+</html>

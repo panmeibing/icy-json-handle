@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Icy JSON Handle · 独立窗口</title>
+  <link rel="icon" type="image/png" href="icons/icon48.png">
+  <link rel="stylesheet" href="standalone.css">
+  <link rel="stylesheet" href="content/viewer.css">
+</head>
+<body>
+  <main class="sa-wrap">
+    <header class="sa-head">
+      <h1>Icy JSON Handle</h1>
+      <p>独立窗口 · 粘贴文本 / 拖入文件 / 加载 URL；多开几个窗口即可并排对比 JSON</p>
+    </header>
+
+    <section class="sa-card" id="sa-card">
+      <div class="sa-tools">
+        <button id="sa-file-btn" type="button" class="sa-btn">选择文件…</button>
+        <input id="sa-file" type="file" accept=".json,application/json,text/plain,.txt" hidden>
+        <div class="sa-url-box">
+          <input id="sa-url" type="text" placeholder="或输入 JSON URL（http/https）后回车" spellcheck="false" autocomplete="off">
+          <button id="sa-url-btn" type="button" class="sa-btn">加载 URL</button>
+        </div>
+      </div>
+
+      <textarea id="sa-input" spellcheck="false"
+        placeholder="在此粘贴 JSON 文本，或把 .json 文件拖到这里…&#10;（Ctrl / ⌘ + Enter 开始查看）"></textarea>
+
+      <div class="sa-foot">
+        <span id="sa-msg" class="sa-msg" role="alert"></span>
+        <button id="sa-go" type="button" class="sa-btn sa-primary">查看 JSON</button>
+      </div>
+    </section>
+
+    <p class="sa-tip">提示：解析在 Worker 中完成，百万级大 JSON 也不阻塞窗口；关闭窗口即释放内存。再次点击工具栏图标可打开新的独立窗口。</p>
+  </main>
+
+  <script src="src/core.js"></script>
+  <script src="content/viewer.js"></script>
+  <script src="standalone.js"></script>
+</body>
+</html>

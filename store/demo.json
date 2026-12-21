@@ -1,0 +1,90 @@
+{
+  "store": "Icy JSON Handle",
+  "version": "0.5.0",
+  "tagline": "百万行 JSON，也能丝滑查看",
+  "homepage": "https://panmeibing.github.io/icy-json-handle/",
+  "tags": ["json", "viewer", "developer-tools", "performance"],
+  "metrics": {
+    "users": 12800,
+    "rating": 4.9,
+    "sampleRows": 340009,
+    "sampleSize": "4.0 MB"
+  },
+  "maintainers": [
+    { "name": "潘美冰", "role": "author", "city": "杭州" },
+    { "name": "Icy Contributors", "role": "contributors", "city": "Online" }
+  ],
+  "orders": [
+    {
+      "id": "ORD-20261222-001",
+      "customer": "晨光书店",
+      "city": "杭州",
+      "amount": 1280.5,
+      "paid": true,
+      "createdAt": "2026-12-22T09:30:00+08:00",
+      "tags": ["图书", "企业采购"],
+      "note": "含《JSON 实战手册》3 本、开发者键盘 1 把"
+    },
+    {
+      "id": "ORD-20261222-002",
+      "customer": "远山工作室",
+      "city": "成都",
+      "amount": 860,
+      "paid": true,
+      "createdAt": "2026-12-22T10:12:00+08:00",
+      "tags": ["软件授权"],
+      "note": "团队版 5 席，按年订阅"
+    },
+    {
+      "id": "ORD-20261222-003",
+      "customer": "青柠数据",
+      "city": "上海",
+      "amount": 4320.75,
+      "paid": false,
+      "createdAt": "2026-12-22T10:48:00+08:00",
+      "tags": ["数据服务", "待付款"],
+      "note": "接口日志分析服务，等待对公转账"
+    },
+    {
+      "id": "ORD-20261222-004",
+      "customer": "海风咖啡",
+      "city": "厦门",
+      "amount": 268,
+      "paid": true,
+      "createdAt": "2026-12-22T11:20:00+08:00",
+      "tags": ["门店零售"],
+      "note": "礼盒 2 份，周末前送达"
+    },
+    {
+      "id": "ORD-20261222-005",
+      "customer": "星河教育",
+      "city": "南京",
+      "amount": 5600,
+      "paid": true,
+      "createdAt": "2026-12-22T13:05:00+08:00",
+      "tags": ["教育", "企业采购"],
+      "note": "在线课程授权 40 席"
+    },
+    {
+      "id": "ORD-20261222-006",
+      "customer": "栖木设计",
+      "city": "杭州",
+      "amount": 1999.9,
+      "paid": false,
+      "createdAt": "2026-12-22T14:02:00+08:00",
+      "tags": ["设计服务", "待付款"],
+      "note": "品牌视觉升级一期，合同已签署"
+    }
+  ],
+  "settings": {
+    "theme": "auto",
+    "virtualScroll": true,
+    "workerParsing": true,
+    "maxPreviewChars": 120,
+    "shortcuts": {
+      "focusSearch": "/",
+      "nextMatch": "Enter",
+      "prevMatch": "Shift+Enter"
+    }
+  }
+}

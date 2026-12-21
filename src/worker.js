@@ -1,0 +1,94 @@
+// worker.js — Worker 入口。核心逻辑在 core.js（需先于本文件执行）：
+// 由 viewer.js 以「core.js 文本 + 本文件文本」拼接成 Blob Worker 加载；
+// 若被直接以 chrome-extension:// 加载，则走 importScripts 兜底。
+'use strict';
+
+if (typeof __ICY_CORE__ === 'undefined' && typeof importScripts === 'function') {
+  importScripts('core.js');
+}
+
+const C = self.__ICY_CORE__;
+let parsedValue = null;
+let lineRefs = null;   // 行号 → 节点引用（flatten 时顺带记录，取值 O(1)，不必每次遍历整棵树）
+let hasValue = false;
+
+// 把值压平为行模型并回传主线程（refs 留在 Worker 内，不能随消息克隆出去）
+function buildModel(value, parseMs) {
+  const t1 = performance.now();
+  const m = C.flatten(value);
+  const flattenMs = performance.now() - t1;
+  lineRefs = m.refs;
+
+  const kinds = Uint8Array.from(m.kinds);
+  const indents = Int32Array.from(m.indents);
+  const close = Int32Array.from(m.close);
+  const parent = Int32Array.from(m.parent);
+  const counts = Int32Array.from(m.counts);
+
+  return {
+    total: m.total,
+    depth: m.depth,
+    parseMs,
+    flattenMs,
+    keys: m.keys,     // 普通数组（可 null），结构化克隆
+    previews: m.previews,
+    kinds, indents, close, parent, counts, // typed arrays，零拷贝转移
+    _buffers: [kinds.buffer, indents.buffer, close.buffer, parent.buffer, counts.buffer],
+  };
+}
+
+self.onmessage = (e) => {
+  const d = e.data || {};
+
+  if (d.type === 'parse') {
+    const t0 = performance.now();
+    let value;
+    try {
+      value = JSON.parse(d.text);
+    } catch (err) {
+      self.postMessage({ type: 'error', message: String((err && err.message) || err) });
+      return;
+    }
+    const parseMs = performance.now() - t0;
+
+    parsedValue = value;
+    hasValue = true;
+
+    const model = buildModel(value, parseMs);
+    const buffers = model._buffers;
+    delete model._buffers;
+    model.type = 'parsed';
+    self.postMessage(model, buffers);
+    return;
+  }
+
+  if (d.type === 'subtree') {
+    let text = null;
+    if (hasValue && lineRefs && d.line >= 0 && d.line < lineRefs.length) {
+      try { text = C.stringifyNode(lineRefs[d.line]); } catch (e) { text = null; }
+    }
+    self.postMessage({ type: 'subtree-result', id: d.id, text });
+    return;
+  }
+
+  // 面板"修改"：把第 line 行节点替换为编辑后的 JSON 文本，重新压平并回传新模型
+  if (d.type === 'replace') {
+    if (!hasValue) {
+      self.postMessage({ type: 'replace-result', id: d.id, ok: false, message: '未解析任何文档' });
+      return;
+    }
+    try {
+      const newValue = C.parseEditedText(d.text);
+      parsedValue = C.replaceAt(parsedValue, d.line, newValue);
+      const model = buildModel(parsedValue, 0);
+      const buffers = model._buffers;
+      delete model._buffers;
+      self.postMessage({ type: 'replace-result', id: d.id, ok: true, model }, buffers);
+    } catch (err) {
+      self.postMessage({
+        type: 'replace-result', id: d.id, ok: false,
+        message: String((err && err.message) || err),
+      });
+    }
+  }
+};

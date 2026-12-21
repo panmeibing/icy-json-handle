@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Icy JSON Handle — promo 440×280</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 440px; height: 280px; overflow: hidden; }
+  body {
+    background: linear-gradient(135deg, #5075ff 0%, #3f62f0 100%);
+    color: #fff;
+    font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", arial, sans-serif;
+    position: relative;
+  }
+  .deco {
+    position: absolute;
+    right: -46px; top: -52px;
+    width: 190px; height: 190px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .deco2 {
+    position: absolute;
+    left: -40px; bottom: -70px;
+    width: 150px; height: 150px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .wrap {
+    position: relative;
+    height: 100%;
+    padding: 30px 30px 26px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .brand { display: flex; align-items: center; gap: 18px; }
+  .logo {
+    width: 86px; height: 86px;
+    border-radius: 22px;
+    background: #fff;
+    color: #4668f2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    font-size: 40px;
+    letter-spacing: -1.5px;
+    flex: 0 0 auto;
+    box-shadow: 0 10px 24px rgba(16, 34, 110, 0.22);
+  }
+  .titles { min-width: 0; }
+  h1 {
+    margin: 0;
+    font-size: 29px;
+    line-height: 1.15;
+    font-weight: 800;
+    letter-spacing: -0.2px;
+    white-space: nowrap;
+  }
+  .sub {
+    margin: 7px 0 0;
+    font-size: 15px;
+    line-height: 1.35;
+    color: rgba(255, 255, 255, 0.94);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    font-size: 12px;
+    line-height: 1;
+    padding: 8px 11px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+    white-space: nowrap;
+  }
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.78);
+  }
+</style>
+</head>
+<body>
+  <div class="deco"></div>
+  <div class="deco2"></div>
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo">{ J }</div>
+      <div class="titles">
+        <h1>Icy JSON Handle</h1>
+        <p class="sub">百万行 JSON，也能丝滑查看</p>
+      </div>
+    </div>
+    <div class="pills">
+      <span class="pill">虚拟滚动</span>
+      <span class="pill">Worker 解析</span>
+      <span class="pill">独立窗口并排对比</span>
+    </div>
+    <div class="foot">
+      <span>Chrome / Edge 扩展</span>
+      <span>本地处理 · 不上传数据</span>
+    </div>
+  </div>
+  <script>document.fonts.ready.then(() => { document.documentElement.dataset.sceneReady = '1'; });</script>
+</body>
+</html>

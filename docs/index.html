@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Icy JSON Handle · 为大型 JSON 而生的浏览器查看器</title>
+<meta name="description" content="Icy JSON Handle：流畅查看、搜索、折叠、复制和编辑大型 JSON 的浏览器扩展。虚拟滚动 + Worker 解析，支持多开独立窗口并排对比。">
+<style>
+  :root { --bg:#f6f8fc; --card:#fff; --text:#1f2430; --muted:#5b6475; --line:#e4e9f2; --brand:#577cff; --soft:#eef2ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12151c; --card:#1a1f2a; --text:#e8ecf4; --muted:#9aa5b8; --line:#2a3140; --brand:#7b97ff; --soft:#222b45; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 72px 20px 56px; }
+  .hero { display: flex; align-items: center; gap: 18px; }
+  .logo { width: 72px; height: 72px; border-radius: 18px; background: var(--brand); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:26px; letter-spacing:-1px; flex:0 0 auto; }
+  h1 { font-size: 30px; margin: 0; line-height: 1.25; }
+  .tag { color: var(--muted); margin: 6px 0 0; font-size: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px 26px; margin-top: 26px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 6px 0; }
+  a { color: var(--brand); }
+  .links { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn { display:inline-block; padding: 9px 18px; border-radius: 9px; text-decoration: none; font-size: 14px; border: 1px solid var(--line); color: var(--text); background: var(--card); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 30px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="logo">{ J }</div>
+    <div>
+      <h1>Icy JSON Handle</h1>
+      <p class="tag">为大型 JSON 而生的浏览器查看器 · 虚拟滚动 + Worker 解析</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>它快在哪</h2>
+    <ul>
+      <li><strong>虚拟滚动</strong>：不管 JSON 有几十万行还是上百万行，DOM 始终只保留视口附近的几百个节点。</li>
+      <li><strong>Worker 解析</strong>：解析与扁平化在后台线程完成，不阻塞页面。</li>
+      <li><strong>行模型扁平化</strong>：折叠大型数组只需标记起始行，无需遍历内部内容。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>你可以做什么</h2>
+    <ul>
+      <li>自动将 JSON 页面渲染成可折叠的树形视图，键名、字符串、数字、布尔值清晰着色。</li>
+      <li>点击工具栏图标打开独立窗口，粘贴文本、拖入文件或加载 URL，多开并排对比 JSON。</li>
+      <li>全文搜索键名与值（<code>/</code> 聚焦，Enter / Shift+Enter 跳转），命中自动展开祖先。</li>
+      <li>点击节点查看 Path / Key / Value，一键复制；在面板中修改节点值，支持多步撤销与重做。</li>
+      <li>全部在浏览器本地完成：<strong>不收集、不上传、不存储任何数据</strong>。</li>
+    </ul>
+  </div>
+
+  <div class="links">
+    <a class="btn primary" href="https://github.com/panmeibing/icy-json-handle" rel="noopener">GitHub 仓库</a>
+    <a class="btn" href="privacy.html">隐私政策 / Privacy Policy</a>
+    <a class="btn" href="https://github.com/panmeibing/icy-json-handle/issues" rel="noopener">问题反馈</a>
+  </div>
+
+  <footer>Icy JSON Handle 是独立开发的浏览器扩展，与任何第三方产品无关联。</footer>
+</div>
+</body>
+</html>
