@@ -1,7 +1,39 @@
 # Icy JSON Handle
 
-一个为**大型 JSON** 优化的浏览器扩展（Chrome / Edge，Manifest V3）。
+一个为**大型 JSON** 优化的浏览器扩展（Chrome / Edge，Manifest V3），同时提供**无需安装的网页版**。
 灵感来自 JSON-handle，但针对它"数据量大就卡死"的核心痛点重新设计了渲染架构。
+
+## 网页版（无需安装扩展）
+
+直接复用扩展的查看器内核（`content/viewer.js`、`content/viewer.css`、`src/core.js`、`src/worker.js`、`standalone.css`），
+只新增了网页入口页 `web/index.html` 与 `web/web.js`，可部署到任何静态服务器（Nginx / GitHub Pages / 对象存储）。
+
+```bash
+node scripts/build-web.mjs        # 生成 dist/web/（12 个文件，约 97KB）
+# 本地预览
+python -m http.server 8080 --directory dist/web
+```
+
+把 `dist/web/` 里的全部内容上传到 Nginx 站点目录即可（保持 `content/`、`src/`、`icons/` 的相对结构）：
+
+```nginx
+server {
+    listen 80;
+    server_name json.example.com;
+    root /usr/share/nginx/html/icy-json;   # 指向上传的 dist/web 目录
+    index index.html;
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+```
+
+- 功能与扩展独立窗口一致：粘贴文本 / 选择文件 / 拖入文件 / 加载 URL，搜索、折叠、复制、修改、撤销及树视图样式全部复用扩展代码。
+- 入口页响应式布局（`web/web.css`）：大屏 / 宽屏下自动铺满视口，输入框随窗口高度拉伸；小屏 / 竖屏自动切换为纵向工具区与通栏按钮；矮横屏紧凑排版。
+- 解析在 Web Worker 中完成（`new Worker('./src/worker.js')`，Worker 内 `importScripts('core.js')`），失败自动降级主线程解析；4MB / 34 万行样本实测约 0.1s 完成加载。
+- 纯前端，无后端、无上传，数据只在本机浏览器内存中处理；支持多开标签页并排对比。
+- 限制：加载远程 URL 受浏览器 CORS 限制（目标需允许跨域，或先下载文件再拖入）；HTTPS 页面不能加载 HTTP 链接。
+- 更新代码后重新执行 `node scripts/build-web.mjs` 再覆盖上传即可；`web/` 是唯一网页专用源码，查看器逻辑改动会自动同步。
 
 ## 安装（开发者模式加载）
 
@@ -114,6 +146,7 @@ cd test && npx serve .
 - [ ] `text/plain` 类型 JSON 的启发式接管
 - [ ] 常用 API 站点（GitHub API 等）适配测试
 - [x] Chrome Web Store 上架材料（图标、隐私政策、商店文案、截图、打包脚本）
+- [x] 网页版（纯静态部署，复用查看器内核，`node scripts/build-web.mjs`）
 - [ ] 提交 Chrome Web Store 审核并发布
 
 ## 目录结构
@@ -133,5 +166,6 @@ test/                大样本测试数据
 PRIVACY.md           隐私政策（中英双语）
 docs/                GitHub Pages：产品页与隐私政策（docs/privacy.html）
 store/               上架资料：listing.md、商店截图、小宣传图、商店图标、演示数据
-scripts/             发布工具：package.mjs 打包、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
+scripts/             发布工具：package.mjs 打包、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
+web/                 网页版入口源码：index.html + web.js + web.css（构建时复制扩展运行时到 dist/web）
 ```

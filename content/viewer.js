@@ -27,6 +27,8 @@
     blobUrl: null,
     bgTried: false,
     standalone: false,        // 独立窗口（扩展页面）模式：直接同源 Worker，不走 background/Blob 兜底
+    web: false,               // 网页版模式（非扩展环境）：同独立窗口直连 Worker，但在错误提示中给出静态部署说明
+    workerUrl: '',            // 独立窗口 / 网页版的同源 Worker 地址（网页版由入口脚本传入）
     root: null, body: null, spacer: null, panel: null, pathTips: null, toastEl: null,
     pathEl: null, keyEl: null, valueEl: null, linkEl: null, msgEl: null,
     countEl: null, statsEl: null, rawBtn: null, searchInput: null,
@@ -49,10 +51,13 @@
   window.__ICY_VIEWER__ = { mount };
 
   // opts.standalone：独立窗口（standalone.html）以扩展页面身份运行 viewer
+  // opts.web / opts.workerUrl：网页版入口页（web/index.html）运行 viewer，直接加载同源 Worker
   function mount(text, url, opts) {
     if (st.mounted) return;
     st.mounted = true;
     st.standalone = !!(opts && opts.standalone);
+    st.web = !!(opts && opts.web);
+    st.workerUrl = (opts && opts.workerUrl) || '';
     st.rawText = String(text == null ? '' : text);
     st.url = url || '';
     st.rawBytes = -1;
@@ -64,7 +69,7 @@
 
   function buildDom() {
     document.title = st.standalone
-      ? ('Icy JSON Handle' + (st.url ? ' · ' + st.url : ' · 独立窗口'))
+      ? ('Icy JSON Handle' + (st.url ? ' · ' + st.url : (st.web ? ' · 网页版' : ' · 独立窗口')))
       : 'Icy JSON Handle';
     const old = document.getElementById('icy-root');
     if (old) old.remove();
@@ -280,11 +285,14 @@
     // Worker 失败时直接用页面已加载的 core.js 在主线程解析。
     if (st.standalone) {
       let w = null;
+      const modeLabel = st.web ? '网页版' : '独立窗口';
       try {
-        w = new Worker(chrome.runtime.getURL('src/worker.js'));
-        icyLog('独立窗口 Worker 创建成功');
+        // 网页版由入口脚本传入 workerUrl；独立窗口仍是扩展页面内的同源资源
+        const url = st.workerUrl || chrome.runtime.getURL('src/worker.js');
+        w = new Worker(url);
+        icyLog(modeLabel + ' Worker 创建成功');
       } catch (e) {
-        icyLog('独立窗口 Worker 创建失败，转主线程解析:', e.message);
+        icyLog(modeLabel + ' Worker 创建失败，转主线程解析:', e.message);
       }
       if (w) {
         attachWorker(w, startMainThread);
@@ -1276,6 +1284,9 @@
 
   function showFatal(msg) {
     st.parseFailed = true;
-    showErrorBox('Icy JSON Handle 出错', msg, '请确认扩展以「加载已解压的扩展程序」方式安装。');
+    showErrorBox('Icy JSON Handle 出错', msg,
+      st.web
+        ? '请刷新页面重试；若仍失败，请确认静态服务器能正常返回 src/core.js 与 src/worker.js。'
+        : '请确认扩展以「加载已解压的扩展程序」方式安装。');
   }
 })();

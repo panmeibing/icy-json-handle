@@ -1,0 +1,116 @@
+/* web.css — 网页版入口页响应式布局：铺满视口，自动适配大屏 / 宽屏 / 小屏 / 竖屏 / 横屏。 */
+
+body.sa-web {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(10px, 2vw, 28px);
+}
+
+body.sa-web .sa-wrap {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+}
+
+body.sa-web .sa-head { flex: 0 0 auto; }
+
+body.sa-web .sa-head h1 {
+  font-size: clamp(20px, 1.4vw + 10px, 28px);
+}
+
+body.sa-web .sa-head p {
+  margin-bottom: clamp(10px, 1.4vh, 18px);
+  font-size: clamp(12px, 0.5vw + 8px, 14px);
+}
+
+body.sa-web .sa-card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: clamp(12px, 1.4vw, 24px);
+  border-radius: 12px;
+}
+
+body.sa-web .sa-tools {
+  flex: 0 0 auto;
+  gap: clamp(8px, 1vw, 12px);
+  margin-bottom: clamp(8px, 1.2vh, 14px);
+}
+
+body.sa-web .sa-btn,
+body.sa-web #sa-url {
+  height: clamp(32px, 4vh, 40px);
+}
+
+body.sa-web #sa-input {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: clamp(120px, 30vh, 380px);
+  padding: clamp(10px, 1vw, 16px);
+  font-size: clamp(13px, 0.25vw + 10px, 14px);
+  resize: vertical;
+}
+
+body.sa-web .sa-foot {
+  flex: 0 0 auto;
+  gap: clamp(8px, 1vw, 14px);
+  margin-top: clamp(8px, 1.2vh, 14px);
+}
+
+body.sa-web .sa-msg { font-size: clamp(12px, 0.3vw + 9px, 13px); }
+
+body.sa-web .sa-tip {
+  flex: 0 0 auto;
+  margin-top: clamp(8px, 1.2vh, 14px);
+  font-size: clamp(11px, 0.3vw + 8px, 13px);
+}
+
+/* 小屏 / 竖屏手机：工具区纵向排列，按钮通栏，输入区占满剩余高度 */
+@media (max-width: 640px) {
+  body.sa-web { padding: 10px; }
+  body.sa-web .sa-head h1 { font-size: 20px; }
+  body.sa-web .sa-head p { margin-bottom: 10px; font-size: 12px; line-height: 1.5; }
+  body.sa-web .sa-card { padding: 12px; border-radius: 8px; }
+  body.sa-web .sa-tools { flex-direction: column; align-items: stretch; gap: 8px; }
+  body.sa-web .sa-tools > .sa-btn { width: 100%; }
+  body.sa-web .sa-url-box { flex: 1 1 auto; flex-direction: column; gap: 8px; }
+  body.sa-web #sa-url,
+  body.sa-web #sa-url-btn { width: 100%; }
+  body.sa-web #sa-input { min-height: 34vh; font-size: 13px; padding: 10px; }
+  body.sa-web .sa-foot { flex-wrap: wrap; gap: 8px; }
+  body.sa-web .sa-msg { flex: 1 1 100%; min-height: 0; }
+  body.sa-web .sa-msg:empty { display: none; }
+  body.sa-web #sa-go { flex: 1 1 100%; height: 40px; }
+  body.sa-web .sa-tip { font-size: 11px; line-height: 1.55; }
+}
+
+/* 矮横屏（手机横屏 / 小窗口）：紧凑排版，保证一屏内输入与按钮都可见 */
+@media (max-height: 560px) and (orientation: landscape) {
+  body.sa-web { min-height: 0; padding: 10px 14px; }
+  body.sa-web .sa-wrap { flex: 0 0 auto; }
+  body.sa-web .sa-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 12px;
+  }
+  body.sa-web .sa-head h1 { margin: 0; font-size: 18px; }
+  body.sa-web .sa-head p { margin: 0 0 8px; font-size: 12px; }
+  body.sa-web .sa-card { flex: 0 0 auto; padding: 10px 12px; }
+  body.sa-web #sa-input {
+    flex: 0 0 auto;
+    height: clamp(110px, 38vh, 200px);
+    min-height: 100px;
+  }
+  body.sa-web .sa-foot { margin-top: 8px; }
+  body.sa-web .sa-tip { margin-top: 8px; font-size: 11px; }
+}

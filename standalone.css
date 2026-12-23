@@ -26,6 +26,18 @@ body {
   letter-spacing: 0.2px;
   color: #33415c;
 }
+.sa-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4169f0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
 .sa-head p {
   margin: 0 0 16px;
   color: #6b7280;
@@ -142,6 +154,7 @@ body {
 @media (prefers-color-scheme: dark) {
   body { background: #14161a; color: #dbe0f3; }
   .sa-head h1 { color: #e8ecff; }
+  .sa-badge { background: #2a3352; color: #aebfff; }
   .sa-head p { color: #9aa0b4; }
   .sa-card {
     background: #1e2127;

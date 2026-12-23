@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Icy JSON Handle 网页版：在浏览器中流畅查看、搜索、折叠、复制和编辑大型 JSON，解析全部在本地完成。">
+  <title>Icy JSON Handle · 网页版</title>
+  <link rel="icon" type="image/png" href="../icons/icon48.png">
+  <link rel="stylesheet" href="../standalone.css">
+  <link rel="stylesheet" href="web.css">
+  <link rel="stylesheet" href="../content/viewer.css">
+</head>
+<body class="sa-web">
+  <main class="sa-wrap">
+    <header class="sa-head">
+      <h1>Icy JSON Handle<span class="sa-badge">网页版</span></h1>
+      <p>无需安装扩展 · 粘贴文本 / 拖入文件 / 加载 URL，多开几个标签页即可并排对比 JSON</p>
+    </header>
+
+    <section class="sa-card" id="sa-card">
+      <div class="sa-tools">
+        <button id="sa-file-btn" type="button" class="sa-btn">选择文件…</button>
+        <input id="sa-file" type="file" accept=".json,application/json,text/plain,.txt" hidden>
+        <div class="sa-url-box">
+          <input id="sa-url" type="text" placeholder="或输入 JSON URL（http/https）后回车" spellcheck="false" autocomplete="off">
+          <button id="sa-url-btn" type="button" class="sa-btn">加载 URL</button>
+        </div>
+      </div>
+
+      <textarea id="sa-input" spellcheck="false"
+        placeholder="在此粘贴 JSON 文本，或把 .json 文件拖到这里…&#10;（Ctrl / ⌘ + Enter 开始查看）"></textarea>
+
+      <div class="sa-foot">
+        <span id="sa-msg" class="sa-msg" role="alert"></span>
+        <button id="sa-go" type="button" class="sa-btn sa-primary">查看 JSON</button>
+      </div>
+    </section>
+
+    <p class="sa-tip">提示：解析在 Web Worker 中完成，百万级大 JSON 也不阻塞页面；所有数据只在本机浏览器内存中处理，不会上传服务器。<br>加载远程 URL 受浏览器跨域（CORS）限制，目标地址需允许跨域访问，或先下载 JSON 文件再拖入。</p>
+  </main>
+
+  <script src="../src/core.js"></script>
+  <script src="../content/viewer.js"></script>
+  <script src="web.js"></script>
+</body>
+</html>
