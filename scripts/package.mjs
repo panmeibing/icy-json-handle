@@ -20,6 +20,7 @@ const EXTRA_FILES = [
   'standalone.html',
   'standalone.css',
   'standalone.js',
+  'web/web.css',   // 独立窗口与网页版共用的入口页响应式布局
 ];
 const INCLUDE_DIRS = [
   { dir: 'content', exts: ['.js', '.css'] },

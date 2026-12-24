@@ -105,6 +105,13 @@ body {
   overflow: auto;
   tab-size: 2;
 }
+/* 超大文本只读预览态：自动换行，方便查看被截断的内容并滚到底部看剩余提示 */
+#sa-input.sa-preview {
+  background: #f7f8fd;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
 
 .sa-foot {
   display: flex;
@@ -114,12 +121,14 @@ body {
 }
 .sa-msg {
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 18px;
   color: #d64545;
   font-size: 13px;
   line-height: 1.4;
   word-break: break-word;
 }
+.sa-msg.sa-info { color: #4a63d8; }
 
 .sa-btn {
   flex: 0 0 auto;
@@ -151,6 +160,14 @@ body {
   line-height: 1.6;
 }
 
+/* 窗口很窄时底部按钮区独占一行，避免提示文案把按钮挤换行 */
+@media (max-width: 480px) {
+  .sa-foot { flex-wrap: wrap; gap: 8px; }
+  .sa-msg { flex: 1 1 100%; }
+  #sa-clear { flex: 0 0 auto; }
+  #sa-go { flex: 1 1 auto; }
+}
+
 @media (prefers-color-scheme: dark) {
   body { background: #14161a; color: #dbe0f3; }
   .sa-head h1 { color: #e8ecff; }
@@ -169,6 +186,7 @@ body {
     background: #15171c;
     border-color: #454a57;
   }
+  #sa-input.sa-preview { background: #1a1d24; }
   .sa-btn {
     background: #2a2e36;
     border-color: #4a4f5d;
@@ -180,4 +198,5 @@ body {
   .sa-btn.sa-primary:hover:not(:disabled) { background: #4169f0; }
   .sa-tip { color: #7f8699; }
   .sa-msg { color: #ff8b8b; }
+  .sa-msg.sa-info { color: #a9bcff; }
 }

@@ -14,7 +14,9 @@ node scripts/build-web.mjs        # 生成 dist/web/（12 个文件，约 97KB�
 python -m http.server 8080 --directory dist/web
 ```
 
-把 `dist/web/` 里的全部内容上传到 Nginx 站点目录即可（保持 `content/`、`src/`、`icons/` 的相对结构）：
+把 `dist/web/` 里的全部内容上传到 Nginx 站点目录即可（保持 `content/`、`src/`、`icons/` 的相对结构）。
+
+**独立域名 / 根路径：**
 
 ```nginx
 server {
@@ -28,8 +30,28 @@ server {
 }
 ```
 
+**已有站点下的子路径（如 `https://example.com/icyJsonHandle/`）：**
+
+```nginx
+location = /icyJsonHandle {
+    return 301 /icyJsonHandle/;
+}
+
+location ^~ /icyJsonHandle/ {
+    alias /var/www/icy-json-handle/dist/web/;   # 必须以 / 结尾，与 location 的 / 对应
+    index index.html;
+    try_files $uri $uri/ =404;
+}
+```
+
+> 注意：`location` 以 `/` 结尾时，`alias` 也必须以 `/` 结尾，否则 Nginx 会把别名与剩余文件名直接拼接
+>（`/var/www/.../dist/web` + `index.html` → 去查找 `dist/webindex.html`），表现为 404。
+> 若仍然 404，请检查 Nginx 错误日志（`/var/log/nginx/error.log`），并确认运行用户对目录有执行（`x`）和读取（`r`）权限：
+> `namei -l /var/www/icy-json-handle/dist/web/index.html`。
+
 - 功能与扩展独立窗口一致：粘贴文本 / 选择文件 / 拖入文件 / 加载 URL，搜索、折叠、复制、修改、撤销及树视图样式全部复用扩展代码。
-- 入口页响应式布局（`web/web.css`）：大屏 / 宽屏下自动铺满视口，输入框随窗口高度拉伸；小屏 / 竖屏自动切换为纵向工具区与通栏按钮；矮横屏紧凑排版。
+- 入口页响应式布局（`web/web.css`，网页版与独立窗口共用）：大屏 / 宽屏下自动铺满视口，输入框随窗口高度拉伸；小屏 / 竖屏自动切换为纵向工具区与通栏按钮；矮横屏紧凑排版。
+- 输入框优化：粘贴 / 拖入超过 256 KB 的大段文本时，完整文本存入内存，输入框仅只读预览前 64 KB 并在末尾提示「剩余 X 的数据不显示」，按钮上显示完整大小；点击「查看 JSON」或 Ctrl/⌘ + Enter 按与文件相同的路径交给 Worker 解析完整内容，点「清空」可重新输入（扩展独立窗口同步生效）。
 - 解析在 Web Worker 中完成（`new Worker('./src/worker.js')`，Worker 内 `importScripts('core.js')`），失败自动降级主线程解析；4MB / 34 万行样本实测约 0.1s 完成加载。
 - 纯前端，无后端、无上传，数据只在本机浏览器内存中处理；支持多开标签页并排对比。
 - 限制：加载远程 URL 受浏览器 CORS 限制（目标需允许跨域，或先下载文件再拖入）；HTTPS 页面不能加载 HTTP 链接。
@@ -155,7 +177,7 @@ cd test && npx serve .
 manifest.json        MV3 配置（仅静态注入 content.js；scripting 权限用于按需注入；action 图标打开独立窗口）
 background.js        MV3 service worker：打开独立窗口 + 按需注入查看器 + 解析通道 2 + 子树复制缓存（按标签页隔离）
 standalone.html      独立窗口入口页（粘贴 / 文件 / 拖拽 / URL；引入 viewer.css，渲染后由 viewer 接管页面，体验与页内接管一致）
-standalone.js/.css   独立窗口入口页的脚本与样式（仅扩展页面生效；查看器样式复用 content/viewer.css）
+standalone.js/.css   独立窗口入口页的脚本与样式（仅扩展页面生效；响应式布局复用 web/web.css，查看器样式复用 content/viewer.css）
 content/content.js   JSON 页面探测 + 防闪烁 + 向后台申请注入 viewer
 content/viewer.js    行模型 + 虚拟滚动渲染器 + 搜索/折叠/复制 + 解析通道调度（仅 JSON 页面加载）
 content/viewer.css   全部样式（全部选择器以 #icy-root 前缀隔离，含暗色模式）
@@ -167,5 +189,5 @@ PRIVACY.md           隐私政策（中英双语）
 docs/                GitHub Pages：产品页与隐私政策（docs/privacy.html）
 store/               上架资料：listing.md、商店截图、小宣传图、商店图标、演示数据
 scripts/             发布工具：package.mjs 打包、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
-web/                 网页版入口源码：index.html + web.js + web.css（构建时复制扩展运行时到 dist/web）
+web/                 网页版入口源码：index.html + web.js + web.css（web.css 响应式布局与独立窗口共用；构建时复制扩展运行时到 dist/web）
 ```

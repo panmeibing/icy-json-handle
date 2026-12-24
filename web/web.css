@@ -1,4 +1,4 @@
-/* web.css — 网页版入口页响应式布局：铺满视口，自动适配大屏 / 宽屏 / 小屏 / 竖屏 / 横屏。 */
+/* web.css — 入口页响应式布局（网页版与扩展独立窗口共用）：铺满视口，自动适配大屏 / 宽屏 / 小屏 / 竖屏 / 横屏。 */
 
 body.sa-web {
   display: flex;
@@ -89,7 +89,10 @@ body.sa-web .sa-tip {
   body.sa-web .sa-foot { flex-wrap: wrap; gap: 8px; }
   body.sa-web .sa-msg { flex: 1 1 100%; min-height: 0; }
   body.sa-web .sa-msg:empty { display: none; }
-  body.sa-web #sa-go { flex: 1 1 100%; height: 40px; }
+  body.sa-web #sa-clear,
+  body.sa-web #sa-go { height: 40px; }
+  body.sa-web #sa-clear { padding: 0 18px; }
+  body.sa-web #sa-go { flex: 1 1 auto; }
   body.sa-web .sa-tip { font-size: 11px; line-height: 1.55; }
 }
 
