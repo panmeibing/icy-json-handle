@@ -283,7 +283,7 @@ try {
       '  "project": "Icy JSON Handle",\n' +
       '  "headline": "百万行 JSON，也能丝滑查看",\n' +
       '  "features": ["虚拟滚动", "Worker 解析", "独立窗口对比"],\n' +
-      '  "version": "0.5.0"\n' +
+      '  "version": "1.0.0"\n' +
       '}'
     );
     await evaluate(`(() => {

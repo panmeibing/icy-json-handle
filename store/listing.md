@@ -1,6 +1,6 @@
 # Chrome Web Store 上架文案与提审资料
 
-> 适用版本：**0.5.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
+> 适用版本：**1.0.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
 > 文中所有“中文”内容用于默认语言（简体中文），“English” 用于第二语言（英语，可选但建议填写）。
 
 ---
@@ -19,7 +19,7 @@
 - [ ] **推送代码**：把本轮新增文件（`PRIVACY.md`、`docs/`、`store/`、`scripts/`、`.gitignore` 等）提交并推送到 GitHub。
 - [ ] **开启 GitHub Pages**：仓库 `Settings → Pages → Build and deployment`，Source 选 `Deploy from a branch`，Branch 选 `main` / `/docs`，保存后访问并确认隐私政策可公开打开：
   `https://panmeibing.github.io/icy-json-handle/privacy.html`
-- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-0.5.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
+- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-1.0.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
 - [ ] **真实安装回归**：用生成的 ZIP 或“加载已解压的扩展程序”在 Chrome 中重新加载；按下方「Test instructions」走一遍（JSON 页面接管、搜索、折叠、修改、独立窗口粘贴/拖入/URL、多窗口并排）。
 - [ ] **创建商店项目**：Chrome Web Store Developer Dashboard → 新建项目 → 上传 ZIP。
 - [ ] **填写商品详情**：复制本文件 §1 的字段，上传 §2 的图片素材。
@@ -103,7 +103,7 @@ Icy JSON Handle is an independently developed extension and is not affiliated wi
 ### 版本说明（What's new，中文）
 
 ```text
-首个公开发布版本（0.5.0）
+首个公开发布版本（1.0.0）
 • 独立窗口：点击工具栏图标即可打开，支持粘贴、拖入文件或加载 URL，可多开并排对比 JSON。
 • 虚拟滚动 + Worker 解析，面向数十万行以上大型 JSON。
 • 搜索、折叠、节点详情与复制、节点值修改及撤销/重做。
@@ -113,7 +113,7 @@ Icy JSON Handle is an independently developed extension and is not affiliated wi
 ### Release notes (English)
 
 ```text
-First public release (0.5.0)
+First public release (1.0.0)
 • Standalone popup windows: open from the toolbar, paste text, drop files, or load a JSON URL; open multiple windows for side-by-side comparison.
 • Virtual scrolling and Worker parsing built for JSON with hundreds of thousands of lines.
 • Search, collapsing, node details/copy, value editing with undo/redo.

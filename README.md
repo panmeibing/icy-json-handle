@@ -9,7 +9,7 @@
 只新增了网页入口页 `web/index.html` 与 `web/web.js`，可部署到任何静态服务器（Nginx / GitHub Pages / 对象存储）。
 
 ```bash
-node scripts/build-web.mjs        # 生成 dist/web/（12 个文件，约 97KB）
+node scripts/build-web.mjs        # 生成 dist/web/（12 个文件，约 103KB）
 # 本地预览
 python -m http.server 8080 --directory dist/web
 ```
@@ -108,7 +108,7 @@ JSON-handle 卡顿的根因：**全量 DOM 渲染 + 主线程同步解析 + 正�
   （22 万行样本实测：3.7ms/次 → 0ms/次）。`refs` 只留在解析侧，不随消息传给主线程，避免深拷贝整棵树。
 - **状态不存 DOM**：折叠/搜索状态全在模型里，重渲染无状态、可随时重建。
 
-## 功能（v0.5.0，视觉对齐 JSON-handle 新版）
+## 功能（v1.0.0，视觉对齐 JSON-handle 新版）
 
 - **独立窗口**：点击扩展工具栏图标，弹出一个独立的解析窗口（不依赖浏览器标签页）；可粘贴 JSON 文本、选择/拖入本地文件，或加载 JSON URL。再次点击图标可打开多个独立窗口，方便并排对比 JSON（每个窗口独立 Worker，关闭即释放内存）
 
@@ -144,23 +144,6 @@ cd test && npx serve .
 # 然后访问 http://localhost:3000/large-sample.json
 ```
 
-## 发布到 Chrome Web Store（上架准备）
-
-上架所需的文案、隐私政策、截图和打包脚本已全部备好：
-
-| 用途 | 文件 / 命令 |
-|---|---|
-| 隐私政策（中英双语源文件） | `PRIVACY.md` |
-| 隐私政策在线页（商店填写的 URL） | `docs/privacy.html`；开启 GitHub Pages（`main` 分支 `/docs` 目录）后为 `https://panmeibing.github.io/icy-json-handle/privacy.html` |
-| 商店文案 + 权限理由 + 隐私披露 + 测试说明 + 审核应对 | `store/listing.md`（可直接复制到开发者后台） |
-| 商店截图（5 张，1280×800） | `store/screenshots/01-tree-panel.png` … `05-large-json.png` |
-| 小宣传图（必填，440×280） | `store/promo/small-440x280.png` |
-| 商店图标（128×128，满底不透明） | `store/icon-store-128.png` |
-| 上传包 | `node scripts/package.mjs` → `dist/icy-json-handle-0.5.0.zip`（约 41KB，仅运行时必需文件） |
-| 重新生成素材 | `node scripts/capture-screenshots.mjs`（需要本机安装 Chrome / Edge；可用 `CHROME_PATH` 指定） |
-
-提交前按 `store/listing.md` 的「提交前检查清单」逐项完成即可（推送代码 → 开启 GitHub Pages → 打包 → 真实安装回归 → 新建商店项目 → 填文案/隐私/测试说明 → 提交审核）。
-
 ## 路线图
 
 - [ ] 超大文本（>50MB）分块解析 + 纯文本降级模式
@@ -186,7 +169,7 @@ src/worker.js        Worker 入口（Blob 拼接加载）
 icons/               16/32/48/128 图标（icon.svg 为矢量源文件）
 test/                大样本测试数据
 PRIVACY.md           隐私政策（中英双语）
-docs/                GitHub Pages：产品页与隐私政策（docs/privacy.html）
+docs/                GitHub Pages：产品页与隐私政策（index.html / privacy.html）+ 上架准备说明（release.md）
 store/               上架资料：listing.md、商店截图、小宣传图、商店图标、演示数据
 scripts/             发布工具：package.mjs 打包、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
 web/                 网页版入口源码：index.html + web.js + web.css（web.css 响应式布局与独立窗口共用；构建时复制扩展运行时到 dist/web）

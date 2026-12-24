@@ -1,6 +1,6 @@
 {
   "store": "Icy JSON Handle",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "tagline": "百万行 JSON，也能丝滑查看",
   "homepage": "https://panmeibing.github.io/icy-json-handle/",
   "tags": ["json", "viewer", "developer-tools", "performance"],

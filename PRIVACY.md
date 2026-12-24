@@ -1,7 +1,7 @@
 # Icy JSON Handle 隐私政策 / Privacy Policy
 
 **生效日期 / Effective date:** 2026-12-22  
-**适用版本 / Applies to:** Icy JSON Handle 0.5.0 及以后版本  
+**适用版本 / Applies to:** Icy JSON Handle 1.0.0 及以后版本  
 **开发者 / Developer:** Icy JSON Handle（独立开发者 / independent developer）  
 **联系方式 / Contact:** [GitHub Issues](https://github.com/panmeibing/icy-json-handle/issues)
 
