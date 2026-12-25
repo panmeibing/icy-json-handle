@@ -32,8 +32,17 @@
 
       <div class="sa-foot">
         <span id="sa-msg" class="sa-msg" role="alert"></span>
-        <button id="sa-clear" type="button" class="sa-btn">清空</button>
-        <button id="sa-go" type="button" class="sa-btn sa-primary">查看 JSON</button>
+        <div class="sa-actions">
+          <div class="sa-tx-tools" role="group" aria-label="文本工具">
+            <button id="sa-fmt" type="button" class="sa-btn sa-tool" data-op="format" title="格式化：按 2 空格缩进重排 JSON">格式化</button>
+            <button id="sa-min" type="button" class="sa-btn sa-tool" data-op="compact" title="压缩：去掉多余空白，输出单行 JSON">压缩</button>
+            <button id="sa-unesc" type="button" class="sa-btn sa-tool" data-op="unescape" title="去转义：还原被转义的 JSON 文本">去转义</button>
+            <button id="sa-uni" type="button" class="sa-btn sa-tool" data-op="unicode" title="Unicode转中文：把 \uXXXX 转成中文字符">Unicode转中文</button>
+          </div>
+          <button id="sa-copy" type="button" class="sa-btn" title="复制当前输入框中的全部 JSON 文本（预览态复制内存中的完整内容）">复制</button>
+          <button id="sa-clear" type="button" class="sa-btn">清空</button>
+          <button id="sa-go" type="button" class="sa-btn sa-primary">查看 JSON</button>
+        </div>
       </div>
     </section>
 

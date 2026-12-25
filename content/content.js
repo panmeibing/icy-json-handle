@@ -45,6 +45,19 @@
     }
   };
 
+  // 从新标签页打开时，标签页可能仍处于 chrome://newtab 的切换瞬间，注入会暂时被拒
+  // （Cannot access a chrome:// URL）；这类错误稍后重试即可，不必直接放弃并报错。
+  const TRANSIENT_INJECT_ERROR = /chrome:\/\/|Cannot access|No (?:frame|document) with id/i;
+  const injectViewerWithRetry = (cb, attempt = 0) => {
+    injectViewer((ok, msg) => {
+      if (!ok && attempt < 4 && TRANSIENT_INJECT_ERROR.test(String(msg || ''))) {
+        setTimeout(() => injectViewerWithRetry(cb, attempt + 1), 120 * (attempt + 1));
+        return;
+      }
+      cb(ok, msg);
+    });
+  };
+
   const run = () => {
     try {
       const pre = document.querySelector('body > pre');
@@ -58,7 +71,7 @@
         c === '{' || c === '[' || c === '"' || /^[-\d]/.test(t);
       if (!looksLikeJson) { unhide(); return; }
 
-      injectViewer((ok, msg) => {
+      injectViewerWithRetry((ok, msg) => {
         try {
           if (!ok) {
             console.warn('[Icy JSON] 注入查看器失败:', msg);

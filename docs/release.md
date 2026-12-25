@@ -12,7 +12,8 @@
 | 商店截图（5 张，1280×800） | `store/screenshots/01-tree-panel.png` … `05-large-json.png` |
 | 小宣传图（必填，440×280） | `store/promo/small-440x280.png` |
 | 商店图标（128×128，满底不透明） | `store/icon-store-128.png` |
-| 上传包 | `node scripts/package.mjs` → `dist/icy-json-handle-1.0.0.zip`（约 45 KB，仅运行时必需文件） |
+| 上传包 | `node scripts/package.mjs` → `dist/icy-json-handle-1.1.0.zip`（约 63 KB，仅运行时必需文件） |
+| GitHub Release 说明 | `docs/release-notes-1.1.0.md`（对应标签 `v1.1.0`） |
 | 重新生成素材 | `node scripts/capture-screenshots.mjs`（需要本机安装 Chrome / Edge；可用 `CHROME_PATH` 指定） |
 
 提交前按 `store/listing.md` 的「提交前检查清单」逐项完成即可（推送代码 → 开启 GitHub Pages → 打包 → 真实安装回归 → 新建商店项目 → 填文案/隐私/测试说明 → 提交审核）。

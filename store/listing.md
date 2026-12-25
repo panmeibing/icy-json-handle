@@ -1,6 +1,6 @@
 # Chrome Web Store 上架文案与提审资料
 
-> 适用版本：**1.0.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
+> 适用版本：**1.1.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
 > 文中所有“中文”内容用于默认语言（简体中文），“English” 用于第二语言（英语，可选但建议填写）。
 
 ---
@@ -19,7 +19,7 @@
 - [ ] **推送代码**：把本轮新增文件（`PRIVACY.md`、`docs/`、`store/`、`scripts/`、`.gitignore` 等）提交并推送到 GitHub。
 - [ ] **开启 GitHub Pages**：仓库 `Settings → Pages → Build and deployment`，Source 选 `Deploy from a branch`，Branch 选 `main` / `/docs`，保存后访问并确认隐私政策可公开打开：
   `https://panmeibing.github.io/icy-json-handle/privacy.html`
-- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-1.0.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
+- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-1.1.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
 - [ ] **真实安装回归**：用生成的 ZIP 或“加载已解压的扩展程序”在 Chrome 中重新加载；按下方「Test instructions」走一遍（JSON 页面接管、搜索、折叠、修改、独立窗口粘贴/拖入/URL、多窗口并排）。
 - [ ] **创建商店项目**：Chrome Web Store Developer Dashboard → 新建项目 → 上传 ZIP。
 - [ ] **填写商品详情**：复制本文件 §1 的字段，上传 §2 的图片素材。
@@ -55,11 +55,12 @@ Icy JSON Handle 是一款专注大型 JSON 的浏览器查看器：即使面对�
 
 【主要功能】
 • 自动接管 JSON 页面：访问 Content-Type 为 application/json 的地址，即可直接以树形查看，键名、字符串、数字、布尔值、null 清晰着色。
-• 独立窗口：点击工具栏图标打开独立解析窗口，不依赖浏览器标签页；可粘贴 JSON 文本、选择或拖入本地文件，或加载 http/https JSON 地址。再次点击图标可打开多个窗口并排对比，关闭窗口即释放内存。
+• 独立窗口：点击工具栏图标打开独立解析窗口，不依赖浏览器标签页；可粘贴 JSON 文本、选择或拖入本地文件，或加载 http/https JSON 地址。再次点击图标可打开多个窗口并排对比，关闭窗口即释放内存。查看器顶部提供「← 返回输入」（或 Alt+←），可随时回到输入页继续编辑、格式化或复制。
 • 树形查看与折叠：点击方框图标或双击整行折叠/展开；支持折叠当前、展开当前、折叠全部、展开全部。
 • 选中与详情面板：点击节点显示 Path / Key / Value，一键复制路径、键名或值；URL 字符串可直接点击 Link 跳转；面板可收起为右上角小方块。
 • 全文搜索：同时搜索键名与值，命中自动展开祖先，Enter / Shift+Enter 逐个跳转，按 / 快速聚焦搜索框。
 • 轻量编辑：在面板中修改节点值并写回当前查看的文档，支持多步撤销与重做；修改后自动重映射折叠状态与搜索结果。
+• 文本工具：粘贴后直接在输入框下方一键格式化（2 空格缩进）、压缩（单行）、去转义、Unicode转中文、复制全文，结果写回输入框，确认后再查看树形结构；查看器面板底部也可继续使用（超过 5 MB 的文档会提示跳过，以保证流畅）。
 • 显示选项：显示值、显示数组长度、类型图标（{} [] "" # ✓ ∅）、文件夹风格；自动适配系统深色模式。
 • 状态信息：体积 · 总行数 · 嵌套深度 · 解析耗时；超长字符串以 120 字符预览呈现，完整值可随时复制。
 • 隐私友好：所有解析与编辑都在你的浏览器本地内存中完成，不联网、不上传、不保存你的数据。
@@ -84,11 +85,12 @@ WHY IT'S FAST
 
 FEATURES
 • Automatic JSON page takeover: pages served with Content-Type: application/json are rendered as a color-coded, collapsible tree.
-• Standalone windows: click the toolbar icon to open an independent viewer window. Paste JSON text, pick or drop a local file, or load an http/https JSON URL. Open as many windows as you like to compare files side by side; closing a window frees its memory.
+• Standalone windows: click the toolbar icon to open an independent viewer window. Paste JSON text, pick or drop a local file, or load an http/https JSON URL. Open as many windows as you like to compare files side by side; closing a window frees its memory. A "← Back to input" bar (or Alt+←) at the top of the viewer returns to the input screen with the current document filled in.
 • Tree viewing and collapsing: click the box icon or double-click a row; collapse/expand current, collapse all, expand all.
 • Details panel: click a node to see Path / Key / Value and copy any of them; URL strings get a Link shortcut; collapse the panel into a small corner button.
 • Full-text search over keys and values: matches auto-expand their ancestors, Enter / Shift+Enter jumps between hits, press / to focus the search box.
 • Light editing: edit a node value in the panel, with multi-step undo and redo; collapse state and search results are remapped after edits.
+• Text tools: right under the paste box, one-click Format (2-space indent), Minify, Unescape, Unicode-to-Chinese, and Copy write the result back into the input before viewing; the same tools also remain at the bottom of the viewer panel. Documents over 5 MB are skipped with a notice to stay responsive.
 • Display options: values, array lengths, type icons, folder style; automatic dark mode.
 • Stats: size, total lines, nesting depth, parse time. Very long strings are previewed at 120 characters; the full value is available on demand.
 • Privacy-friendly: all parsing and editing happen locally in your browser's memory. Nothing is uploaded, stored, or shared.
@@ -103,21 +105,27 @@ Icy JSON Handle is an independently developed extension and is not affiliated wi
 ### 版本说明（What's new，中文）
 
 ```text
-首个公开发布版本（1.0.0）
-• 独立窗口：点击工具栏图标即可打开，支持粘贴、拖入文件或加载 URL，可多开并排对比 JSON。
-• 虚拟滚动 + Worker 解析，面向数十万行以上大型 JSON。
-• 搜索、折叠、节点详情与复制、节点值修改及撤销/重做。
-• 全新的「{ J }」扁平化图标。
+版本 1.1.0 更新
+• 大文本粘贴更顺手：超过 256 KB 时输入框仅只读预览前 64 KB，并提示剩余数据不显示；全文仍在内存中，可正常查看、格式化与复制。
+• 新增「清空」按钮，一键重新输入。
+• 文本工具升级：输入框下方直接提供格式化、压缩、去转义、Unicode转中文和复制，结果写回输入框；大文本交给 Worker 处理不卡界面。
+• 新增「← 返回输入」返回条（Alt+←），回到输入页时自动带回当前文档。
+• 查看器优化：点击大节点不再卡顿；「原始」文本视图改为虚拟滚动；撤销/前进按钮禁用时保持占位。
+• 全新控制面板视觉：简洁、扁平、年轻化，适配浅色 / 暗色与移动端。
+• 稳定性修复：兼容严格 CSP 站点，修复从新标签页首次打开 JSON 页面的注入失败。
 ```
 
 ### Release notes (English)
 
 ```text
-First public release (1.0.0)
-• Standalone popup windows: open from the toolbar, paste text, drop files, or load a JSON URL; open multiple windows for side-by-side comparison.
-• Virtual scrolling and Worker parsing built for JSON with hundreds of thousands of lines.
-• Search, collapsing, node details/copy, value editing with undo/redo.
-• New flat "{ J }" icon.
+What's new in 1.1.0
+• Smarter large-text pasting: over 256 KB, the input shows a read-only preview of the first 64 KB and notes that the rest is hidden; the full text stays in memory for viewing, formatting and copying.
+• New Clear button to start over with one click.
+• Upgraded text tools: Format, Minify, Unescape, Unicode-to-Chinese and Copy right below the input, writing results back into it; large documents are processed in a Worker to keep the UI responsive.
+• New "← Back to input" bar (Alt+←) returns to the input screen with the current document.
+• Viewer improvements: clicking large nodes no longer stutters; the Raw view now uses virtual scrolling; Undo/Redo stay in place when disabled.
+• Refreshed control panel: clean, flat and modern, with light/dark mode and mobile support.
+• Stability fixes: works on strict-CSP sites and fixes first-open injection failures when opening JSON from a new tab.
 ```
 
 ---
@@ -130,7 +138,7 @@ First public release (1.0.0)
 | `store/screenshots/01-tree-panel.png` | 1280×800 PNG | 截图 1 | 树形主视图：面板展开、节点选中、Path/Key/Value 与统计信息 |
 | `store/screenshots/02-search.png` | 1280×800 PNG | 截图 2 | 全文搜索：关键词高亮、命中计数、面板展开 |
 | `store/screenshots/03-collapse-style.png` | 1280×800 PNG | 截图 3 | 折叠 + 图标/文件夹风格：展示折叠能力与显示开关 |
-| `store/screenshots/04-standalone-entry.png` | 1280×800 PNG | 截图 4 | 独立窗口入口页：粘贴 / 选择文件 / 加载 URL |
+| `store/screenshots/04-standalone-entry.png` | 1280×800 PNG | 截图 4 | 独立窗口入口页：输入框与文本工具（格式化 / 压缩 / 去转义 / Unicode转中文）、复制 / 清空 / 查看 JSON、选择文件、加载 URL |
 | `store/screenshots/05-large-json.png` | 1280×800 PNG | 截图 5 | 约 34 万行 / 4MB 大 JSON：体积、行数、深度、解析耗时 |
 | `store/promo/small-440x280.png` | 440×280 PNG | 小宣传图（**必填**） | 图标 + 名称 + 一句话卖点 |
 
@@ -158,7 +166,7 @@ View, search, collapse, copy and edit JSON data: Icy JSON Handle renders JSON pa
 
 - **主机权限 `<all_urls>`**：扩展仅有一个轻量内容脚本，在页面 `document_start` 时检查 `document.contentType` 是否为 JSON；若不是 JSON，脚本立即返回，不读取页面内容、不注入任何东西。若确认为 JSON，才由后台按需注入安装包内的查看器（`viewer.css`、`core.js`、`viewer.js`）来渲染树形视图。因为 JSON 可能由任意域名或路径返回，且只有先运行脚本才能判断页面是否为 JSON，所以需要覆盖所有网站的主机权限。
 - **`scripting`**：确认当前页面为 JSON 后，向该标签页注入安装包内置的 `content/viewer.css`、`src/core.js`、`content/viewer.js`。只注入随包分发的文件，不加载、不执行任何远程或动态生成的代码。
-- **`web_accessible_resources`（`src/core.js`、`src/worker.js`）**：内容脚本无法直接用 `chrome-extension://` 地址创建 Worker，需要读取这两个随包脚本拼接为同源 Blob Worker 在本地解析 JSON。不请求任何外部资源。
+- **`web_accessible_resources`（`content/worker-host.html`）**：扩展源上的 Worker 桥接页。内容脚本把它作为隐藏 iframe 嵌入 JSON 页面，在扩展源内加载同包脚本创建解析用 Web Worker，避免页面 CSP 拦截 Worker 并在扩展错误页产生报错。不请求任何外部资源。
 
 **English（建议直接粘贴到后台权限理由输入框）：**
 
@@ -169,8 +177,8 @@ The extension's only content script runs at document_start on all pages solely t
 Scripting permission:
 Used to inject the bundled content/viewer.css, src/core.js and content/viewer.js into the current tab after document.contentType confirms the page is JSON. Only files packaged inside the extension are injected; no remote or dynamically evaluated code is used.
 
-web_accessible_resources (src/core.js, src/worker.js):
-These two bundled files are exposed to pages so the content script can read them and assemble a same-origin Blob Web Worker for JSON parsing (content scripts cannot construct a Worker directly from a chrome-extension:// URL). No external or remote resources are loaded.
+web_accessible_resources (content/worker-host.html):
+This extension-origin bridge page is embedded by the content script as a hidden iframe on JSON pages. It creates the parsing Web Worker from bundled scripts inside the extension origin, so the page's Content Security Policy cannot block the Worker or leave CSP errors in the extension's error page. No external or remote resources are loaded.
 ```
 
 > 若后台为每个权限提供单独输入框，按上面的分段分别粘贴即可。
@@ -198,7 +206,7 @@ Icy JSON Handle does not collect or transmit any user data. JSON content is read
 - 如后台要求说明，可填写：
 
 ```text
-No remote code. All executable logic is bundled in the extension package. The Web Worker for parsing is created from the bundled src/core.js and src/worker.js files via a Blob URL, and no eval, remote script loading, or server-delivered code is used.
+No remote code. All executable logic is bundled in the extension package. The Web Worker for parsing is created from bundled scripts (src/worker.js + src/core.js) inside a hidden extension-origin iframe, and no eval, remote script loading, or server-delivered code is used.
 ```
 
 ### 3.5 隐私政策
@@ -220,8 +228,10 @@ A. Automatic JSON page view
 
 B. Standalone windows (no browser tab required)
 1. Click the Icy JSON Handle toolbar icon. A popup window opens with a text area, "Choose file…", and a URL field.
-2. Paste any JSON text (e.g. {"hello":"world","items":[1,2,3]}) and click "View JSON" (or Ctrl/Cmd+Enter). The same viewer UI renders inside the window.
-3. Close the window. Click the toolbar icon again to open a second window, load different JSON in each, and compare them side by side.
+2. Paste any JSON text (e.g. {"hello":"world","items":[1,2,3]}) and click "View JSON" (or Ctrl/Cmd+Enter). The same viewer UI renders inside the window. Click "← 返回输入" at the top-left (or press Alt+←) to return to the input screen with the current document filled in, then view it again.
+3. On the entry screen, click "Format" / "Minify" / "Unescape" / "Unicode to Chinese" to the left of "Copy": the result is written back into the input box; "Copy" (next to "Clear") copies the full text (even when showing a 64 KB read-only preview), then click "View JSON" to render it. The same tools also appear at the bottom of the panel after viewing (result dialog with preview + Copy / Download .json; re-parse after unescaping). Documents over 5 MB show a notice instead of running.
+4. Paste an escaped JSON text such as {\"a\":1} and click "View JSON": it is automatically unescaped and rendered (the stats line notes the auto unescape).
+5. Close the window. Click the toolbar icon again to open a second window, load different JSON in each, and compare them side by side.
 
 C. Local processing
 Open DevTools → Network and repeat steps A and B: no requests to any server are made by the extension. When testing "Load URL", only the URL entered by the tester is requested, directly by the browser.
@@ -234,7 +244,7 @@ Open DevTools → Network and repeat steps A and B: no requests to any server ar
 | 反馈 | 应对 |
 |---|---|
 | 询问为什么需要 `<all_urls>` | 指向 §3.2 的英文说明；必要时补充一段 20–30 秒录屏：打开 `https://httpbin.org/json` 自动渲染、打开 `https://example.com` 无任何变化。 |
-| 要求说明远程代码 | 使用 §3.4 文案：所有代码随包分发，Blob Worker 仅由包内 `src/core.js`、`src/worker.js` 拼接。 |
+| 要求说明远程代码 | 使用 §3.4 文案：所有代码随包分发，Worker 仅在扩展源 iframe 内由包内 `src/worker.js`、`src/core.js` 创建。 |
 | 要求提供隐私政策可访问 URL | 确认 GitHub Pages 已部署，`https://panmeibing.github.io/icy-json-handle/privacy.html` 未登录可打开；或临时用仓库 Raw 链接。 |
 | 提示图标有透明边角 | 上传 `store/icon-store-128.png`（满底不透明版本），不要用带透明圆角外沿的 `icons/icon128.png`。 |
 | 提示截图尺寸不符 | 重新用 `node scripts/capture-screenshots.mjs` 生成 1280×800 与 440×280 素材。 |

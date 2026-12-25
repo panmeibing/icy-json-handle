@@ -71,6 +71,65 @@ self.onmessage = (e) => {
     return;
   }
 
+  // 文本工具：格式化 / 压缩用已解析的值；Unicode转中文 / 去转义直接处理原文
+  // （原文由主线程随请求传入，Worker 不长期保留，避免大文档多占一份内存）
+  if (d.type === 'transform') {
+    try {
+      const t0 = performance.now();
+      let text;
+      if (d.op === 'format' || d.op === 'compact') {
+        if (!hasValue) {
+          throw new Error('当前 JSON 解析失败，无法' + (d.op === 'format' ? '格式化' : '压缩') +
+            '；可先尝试「去转义」或检查语法');
+        }
+        text = C.transformValue(parsedValue, d.op);
+      } else {
+        text = C.transformRawText(d.text == null ? '' : d.text, d.op);
+      }
+      self.postMessage({
+        type: 'transform-result', id: d.id, ok: true, text,
+        ms: performance.now() - t0,
+      });
+    } catch (err) {
+      self.postMessage({
+        type: 'transform-result', id: d.id, ok: false,
+        message: String((err && err.message) || err),
+      });
+    }
+    return;
+  }
+
+  // 入口页文本工具：对尚未解析的原文直接做格式化 / 压缩 / 去转义 / Unicode转中文。
+  // 大段文本在这里（Worker 内）解析与转换，避免阻塞入口页界面；只回传结果文本。
+  if (d.type === 'transform-text') {
+    try {
+      const t0 = performance.now();
+      const src = d.text == null ? '' : String(d.text);
+      let text;
+      if (d.op === 'format' || d.op === 'compact') {
+        let value;
+        try {
+          value = JSON.parse(src);
+        } catch (err) {
+          throw new Error('JSON 格式错误：' + String((err && err.message) || err));
+        }
+        text = C.transformValue(value, d.op);
+      } else {
+        text = C.transformRawText(src, d.op);
+      }
+      self.postMessage({
+        type: 'transform-text-result', id: d.id, ok: true, text,
+        ms: performance.now() - t0,
+      });
+    } catch (err) {
+      self.postMessage({
+        type: 'transform-text-result', id: d.id, ok: false,
+        message: String((err && err.message) || err),
+      });
+    }
+    return;
+  }
+
   // 面板"修改"：把第 line 行节点替换为编辑后的 JSON 文本，重新压平并回传新模型
   if (d.type === 'replace') {
     if (!hasValue) {

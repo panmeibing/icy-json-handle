@@ -62,9 +62,12 @@ body.sa-web #sa-input {
 
 body.sa-web .sa-foot {
   flex: 0 0 auto;
-  gap: clamp(8px, 1vw, 14px);
+  gap: clamp(8px, 1vw, 12px);
   margin-top: clamp(8px, 1.2vh, 14px);
 }
+
+body.sa-web .sa-actions { gap: clamp(8px, 0.8vw, 10px); }
+body.sa-web .sa-tx-tools { gap: 6px; }
 
 body.sa-web .sa-msg { font-size: clamp(12px, 0.3vw + 9px, 13px); }
 
@@ -89,9 +92,13 @@ body.sa-web .sa-tip {
   body.sa-web .sa-foot { flex-wrap: wrap; gap: 8px; }
   body.sa-web .sa-msg { flex: 1 1 100%; min-height: 0; }
   body.sa-web .sa-msg:empty { display: none; }
+  body.sa-web .sa-actions { flex: 1 1 100%; flex-wrap: wrap; gap: 8px; margin-left: 0; }
+  body.sa-web .sa-tx-tools { flex: 1 1 100%; flex-wrap: wrap; gap: 6px; }
+  body.sa-web .sa-tx-tools .sa-btn { flex: 1 1 auto; padding: 0 8px; }
   body.sa-web #sa-clear,
   body.sa-web #sa-go { height: 40px; }
-  body.sa-web #sa-clear { padding: 0 18px; }
+  body.sa-web #sa-copy,
+  body.sa-web #sa-clear { flex: 0 0 auto; padding: 0 16px; }
   body.sa-web #sa-go { flex: 1 1 auto; }
   body.sa-web .sa-tip { font-size: 11px; line-height: 1.55; }
 }

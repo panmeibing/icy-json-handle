@@ -76,7 +76,7 @@
     <div class="logo">{ J }</div>
     <div>
       <h1>Icy JSON Handle 隐私政策</h1>
-      <p class="sub">生效日期：2026-12-22 · 适用版本：1.0.0 及以后 · Effective date: 2026-12-22</p>
+      <p class="sub">生效日期：2026-12-22 · 适用版本：1.1.0 及以后 · Effective date: 2026-12-22</p>
     </div>
   </header>
 
@@ -146,7 +146,7 @@
       <tr><th>权限</th><th>用途</th></tr>
       <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>仅用于在页面加载伊始（<code>document_start</code>）运行一个轻量内容脚本，检查页面 <code>document.contentType</code> 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。</td></tr>
       <tr><td><code>scripting</code></td><td>确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 <code>content/viewer.css</code>、<code>src/core.js</code> 与 <code>content/viewer.js</code>，用于渲染树形界面。不加载任何远程代码。</td></tr>
-      <tr><td><code>web_accessible_resources</code>（<code>src/core.js</code>、<code>src/worker.js</code>）</td><td>供内容脚本读取同一安装包内的这两个脚本，拼接为同源的 Blob Worker 在本机解析 JSON（不发起外部请求）。</td></tr>
+      <tr><td><code>web_accessible_resources</code>（<code>content/worker-host.html</code>）</td><td>扩展源上的 Worker 桥接页：内容脚本把它作为隐藏 iframe 嵌入 JSON 页面，在扩展源内加载同包脚本创建解析用 Web Worker，避免页面 CSP 拦截 Worker 并在扩展错误页产生报错（不发起任何外部请求）。</td></tr>
     </table>
     <p>扩展没有申请 <code>tabs</code>、<code>cookies</code>、<code>webRequest</code>、<code>downloads</code>、<code>history</code>、<code>bookmarks</code>、<code>management</code> 等任何额外权限。</p>
 
@@ -239,7 +239,7 @@
       <tr><th>Permission</th><th>Why it is needed</th></tr>
       <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>Used solely to run a tiny content script at <code>document_start</code> that checks whether <code>document.contentType</code> is JSON. On non-JSON pages no page content is read and no viewer is injected.</td></tr>
       <tr><td><code>scripting</code></td><td>After confirming a page is JSON, injects the bundled <code>content/viewer.css</code>, <code>src/core.js</code>, and <code>content/viewer.js</code> into that tab on demand to render the tree UI. No remote code is loaded.</td></tr>
-      <tr><td><code>web_accessible_resources</code> (<code>src/core.js</code>, <code>src/worker.js</code>)</td><td>Lets the content script read these two bundled scripts and assemble a same-origin Blob Worker to parse JSON locally (no external requests).</td></tr>
+      <tr><td><code>web_accessible_resources</code> (<code>content/worker-host.html</code>)</td><td>An extension-origin worker bridge page: the content script embeds it as a hidden iframe on JSON pages and creates the parsing Web Worker from bundled scripts inside the extension origin, so page CSP cannot block the Worker or leave CSP errors in the extension's error page (no external requests).</td></tr>
     </table>
     <p>The extension does not request <code>tabs</code>, <code>cookies</code>, <code>webRequest</code>, <code>downloads</code>, <code>history</code>, <code>bookmarks</code>, <code>management</code>, or any other permission.</p>
 

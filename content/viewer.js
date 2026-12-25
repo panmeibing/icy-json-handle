@@ -12,11 +12,28 @@
 
   const ROW_H = 28;      // 行高（20px 文本行 + 上下各 4px 选中内边距）
   const BUFFER = 30;     // 视口上下额外渲染行数
+  const RAW_ROW_H = 20;  // 原始文本视图行高（与 .icy-rawrow 保持一致）
+  const RAW_CHUNK = 240; // 原始文本单行最多渲染字符数：超长行切成多段虚拟行，避免单行排版卡顿
   const INDENT_W = 20;   // 每层缩进宽度（与 viewer.css 的 .icy-g 保持一致）
   const K_KV = 0, K_OPEN_OBJ = 1, K_OPEN_ARR = 2, K_CLOSE = 3, K_EMPTY = 4;
 
+  // 文本工具阈值：Worker/后台通道最多处理 5 MB 原文（按 UTF-8 字节数）；主线程兜底收紧到 1 MB；
+  // 结果预览只渲染前 64 KB，完整结果走复制 / 下载，避免把十几 MB 文本放进 DOM。
+  const TX_MAX_BYTES = 5 * 1024 * 1024;
+  const TX_MAIN_MAX_BYTES = 1 * 1024 * 1024;
+  const TX_PREVIEW_CHARS = 64 * 1024;
+  // 面板值文本框只直接展示前 64 KB：实测把 2 MB 文本塞进 <textarea> 排版要 ~1 秒，
+  // 点击根节点/大数组节点会像卡死一样（与面板按钮无关）；超出部分给预览并保留「复制值」。
+  const PANEL_VALUE_PREVIEW = 64 * 1024;
+  const TX_OPS = {
+    format: { label: '格式化', file: 'pretty' },
+    compact: { label: '压缩', file: 'compact' },
+    unescape: { label: '去转义', file: 'unescaped', raw: true },
+    unicode: { label: 'Unicode转中文', file: 'unicode', raw: true },
+  };
+
   const st = {
-    mounted: false, worker: null, rawText: '', url: '',
+    mounted: false, worker: null, rawText: '', url: '', channel: null,
     total: 0, kinds: null, indents: null, keys: null, previews: null,
     close: null, parent: null, counts: null, depth: 0, parseMs: 0,
     collapsed: new Set(),
@@ -24,15 +41,18 @@
     visible: null,            // Int32Array：渲染行号 → 模型行号
     lineRefs: null,           // 主线程通道：行号 → 节点引用（取值 O(1)）
     rootValue: null,          // 主线程通道的解析结果（用于"修改"）
-    blobUrl: null,
     bgTried: false,
-    standalone: false,        // 独立窗口（扩展页面）模式：直接同源 Worker，不走 background/Blob 兜底
+    standalone: false,        // 独立窗口（扩展页面）模式：直接同源 Worker，不走 background 兜底
     web: false,               // 网页版模式（非扩展环境）：同独立窗口直连 Worker，但在错误提示中给出静态部署说明
     workerUrl: '',            // 独立窗口 / 网页版的同源 Worker 地址（网页版由入口脚本传入）
     root: null, body: null, spacer: null, panel: null, pathTips: null, toastEl: null,
     pathEl: null, keyEl: null, valueEl: null, linkEl: null, msgEl: null,
     countEl: null, statsEl: null, rawBtn: null, searchInput: null,
     undoBtn: null, redoBtn: null,
+    toolBtns: null,
+    transforming: false, autoUnescaped: false, txToken: 0,
+    tx: null, txOverlay: null, txTitle: null, txMeta: null, txPreview: null,
+    txMore: null, txMsg: null, txClose: null, txCopy: null, txDownload: null, txApply: null,
     lastStart: -1, lastEnd: -1,
     selLine: -1, selParts: [], selFlags: [], selValueText: '',
     valueState: 'idle',       // idle | loading | ready | truncated | error
@@ -43,26 +63,93 @@
     history: [], hIndex: -1,
     pending: new Map(), reqSeq: 0, reselectParts: null,
     rawMode: false, parseFailed: false, panelMin: true,   // 面板默认收起（刷新后保持收起，节省横向空间）
+    rawRows: null, rawRowCount: 0,   // 原始文本视图虚拟行索引：rawRows[2r]=起始偏移，rawRows[2r+1]=结束偏移
+    // 入口页（网页版 / 独立窗口）点「查看 JSON」时传入 onBack：查看器顶部显示返回条，可退回入口页继续编辑
+    onBack: null, prevTitle: '', evAbort: null, searchDebTimer: 0, backBar: null,
   };
 
   const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC_MAP[c]);
 
-  window.__ICY_VIEWER__ = { mount };
+  window.__ICY_VIEWER__ = { mount, back: backToEntry };
 
   // opts.standalone：独立窗口（standalone.html）以扩展页面身份运行 viewer
   // opts.web / opts.workerUrl：网页版入口页（web/index.html）运行 viewer，直接加载同源 Worker
+  // opts.onBack：入口页传入的返回回调（viewer 销毁后调用，参数为当前文档全文）；提供时顶部显示「返回输入」条
   function mount(text, url, opts) {
     if (st.mounted) return;
     st.mounted = true;
     st.standalone = !!(opts && opts.standalone);
     st.web = !!(opts && opts.web);
     st.workerUrl = (opts && opts.workerUrl) || '';
+    st.autoUnescaped = !!(opts && opts.autoUnescaped);
+    st.onBack = (opts && typeof opts.onBack === 'function') ? opts.onBack : null;
+    st.prevTitle = document.title;
     st.rawText = String(text == null ? '' : text);
     st.url = url || '';
     st.rawBytes = -1;
     buildDom();
     startWorker();
+  }
+
+  // 返回入口页：先彻底销毁查看器（Worker / 监听 / 定时器 / DOM），再回调入口页恢复输入界面
+  function backToEntry() {
+    if (!st.mounted || typeof st.onBack !== 'function') return;
+    const cb = st.onBack;
+    const text = st.rawText;
+    teardownViewer();
+    try { cb(text); } catch (e) { icyLog('返回输入页回调失败:', (e && e.message) || e); }
+  }
+
+  function teardownViewer() {
+    st.mounted = false;
+    clearTimeout(st.searchDebTimer); st.searchDebTimer = 0;
+    clearTimeout(st.msgTimer); st.msgTimer = 0;
+    clearTimeout(st.toastTimer); st.toastTimer = 0;
+    for (const t of flashTimers.values()) clearTimeout(t);
+    flashTimers.clear();
+    if (st.txCopy && st.txCopy._timer) { clearTimeout(st.txCopy._timer); st.txCopy._timer = 0; }
+    if (st.evAbort) {
+      try { st.evAbort.abort(); } catch (e) { /* 忽略 */ }
+      st.evAbort = null;
+    }
+    if (st.worker) {
+      try { st.worker.onmessage = null; st.worker.onerror = null; st.worker.terminate(); } catch (e) { /* 忽略 */ }
+      st.worker = null;
+    }
+    st.pending.clear();
+    const root = document.getElementById('icy-root');
+    if (root) root.remove();
+
+    // 复位状态：同一个 viewer 实例可在返回入口页后再次 mount
+    st.rawText = ''; st.url = ''; st.channel = null;
+    st.total = 0; st.depth = 0; st.parseMs = 0;
+    st.kinds = null; st.indents = null; st.keys = null; st.previews = null;
+    st.close = null; st.parent = null; st.counts = null;
+    st.collapsed = new Set();
+    st.isLast = null; st.visible = null; st.lineRefs = null; st.rootValue = null;
+    st.bgTried = false; st.workerUrl = ''; st.standalone = false; st.web = false;
+    st.autoUnescaped = false; st.transforming = false; st.txToken++;
+    st.rawBytes = -1; st.rawMode = false; st.parseFailed = false; st.panelMin = true;
+    st.rawRows = null; st.rawRowCount = 0;
+    st.opts = { showValue: true, showArrLeng: true, showIco: false, folderIco: false };
+    st.lastStart = -1; st.lastEnd = -1;
+    st.selLine = -1; st.selParts = []; st.selFlags = []; st.selValueText = '';
+    st.valueState = 'idle'; st.busy = false;
+    st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 };
+    st.history = []; st.hIndex = -1;
+    st.reqSeq = 0; st.reselectParts = null;
+    st.tx = null; st.txOverlay = null; st.txTitle = null; st.txMeta = null;
+    st.txPreview = null; st.txMore = null; st.txMsg = null; st.txClose = null;
+    st.txCopy = null; st.txDownload = null; st.txApply = null;
+    st.root = null; st.body = null; st.spacer = null; st.panel = null;
+    st.pathTips = null; st.toastEl = null; st.pathEl = null; st.keyEl = null;
+    st.valueEl = null; st.linkEl = null; st.msgEl = null; st.countEl = null;
+    st.statsEl = null; st.rawBtn = null; st.searchInput = null; st.undoBtn = null;
+    st.redoBtn = null; st.toolBtns = null; st.backBar = null;
+    st.onBack = null;
+    document.title = st.prevTitle || 'Icy JSON Handle';
+    st.prevTitle = '';
   }
 
   /* ---------------- DOM 构建（布局对齐 JSON-handle.html） ---------------- */
@@ -76,9 +163,16 @@
     const body = document.body;
     while (body.firstChild) body.removeChild(body.firstChild);
 
+    const hasBack = typeof st.onBack === 'function';
     const root = document.createElement('div');
     root.id = 'icy-root';
+    if (hasBack) root.classList.add('icy-has-back');
     root.innerHTML = `
+      ${hasBack ? `<div class="icy-backbar" id="icy-backbar">
+        <button id="icy-back" type="button" title="返回输入页，继续编辑、格式化或复制 JSON 文本（Alt+←）"><svg class="icy-back-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg><span>返回输入</span></button>
+        <span class="icy-back-label">回到输入页，继续编辑、格式化、压缩或复制 JSON 文本</span>
+        <kbd class="icy-back-kbd">Alt + ←</kbd>
+      </div>` : ''}
       <div class="icy-body" id="icy-body"><div class="icy-spacer" id="icy-spacer"></div></div>
       <div class="icy-panel min" id="icy-panel">
         <span class="icy-minbtn" id="icy-minbtn" title="展开面板"></span>
@@ -96,18 +190,22 @@
             </div>
           </div>
           <textarea id="icy-value" class="icy-value-textarea" spellcheck="false"></textarea><br />
+          <div class="icy-msgbox" id="icy-msgbox"></div>
           <div class="icy-bottomBox">
-            <a href="#" target="_blank" id="icy-link" class="icy-link">Link</a>
-            <button id="icy-save" type="button" title="把文本框内容写回该节点">修改</button>
-            <button id="icy-copy" type="button" title="复制该节点的值（字符串自动去引号）">复制值</button>
-            <button id="icy-undo" type="button" style="visibility:hidden;">⇽撤销</button>
-            <button id="icy-redo" type="button" style="visibility:hidden;">前进⇾</button>
-            <div class="icy-msgbox" id="icy-msgbox"></div>
-            <button id="icy-gotocur" type="button" title="滚动定位到当前选中的节点">定位当前</button>
-            <button id="icy-collapsecur" type="button" title="折叠当前选中的节点（选中叶子节点时折叠其父容器）">折叠当前</button>
-            <button id="icy-expandcur" type="button" title="全部折叠后，只展开当前节点及其祖先">展开当前</button>
-            <button id="icy-collapseall" type="button" title="折叠全部节点">折叠全部</button>
-            <button id="icy-expandall" type="button" title="展开全部节点">展开全部</button>
+            <div class="icy-mainrow">
+              <a href="#" target="_blank" id="icy-link" class="icy-link">Link</a>
+              <button id="icy-save" type="button" title="把文本框内容写回该节点">修改</button>
+              <button id="icy-copy" type="button" title="复制该节点的值（字符串自动去引号）">复制值</button>
+              <button id="icy-undo" type="button" disabled title="撤销上一次修改">⇽撤销</button>
+              <button id="icy-redo" type="button" disabled title="重做被撤销的修改">前进⇾</button>
+            </div>
+            <div class="icy-actrow">
+              <button id="icy-gotocur" type="button" title="滚动定位到当前选中的节点">定位当前</button>
+              <button id="icy-collapsecur" type="button" title="折叠当前选中的节点（选中叶子节点时折叠其父容器）">折叠当前</button>
+              <button id="icy-expandcur" type="button" title="全部折叠后，只展开当前节点及其祖先">展开当前</button>
+              <button id="icy-collapseall" type="button" title="折叠全部节点">折叠全部</button>
+              <button id="icy-expandall" type="button" title="展开全部节点">展开全部</button>
+            </div>
             <div class="icy-opts">
               <input type="checkbox" id="icy-opt-value" checked /><label for="icy-opt-value">显示值</label>
               <input type="checkbox" id="icy-opt-leng" checked /><label for="icy-opt-leng">显示数组长度</label>
@@ -121,16 +219,41 @@
               <span class="icy-count" id="icy-count"></span>
               <button id="icy-raw" type="button" title="查看原始文本">原始</button>
             </div>
+            <div class="icy-tools3">
+              <span class="icy-tools-title">文本工具</span>
+              <button id="icy-fmt" type="button" title="生成 2 空格缩进的标准 JSON 文本，可复制或下载（最大 5MB）">格式化</button>
+              <button id="icy-min" type="button" title="生成去掉所有多余空白/换行的单行 JSON 文本，可复制或下载（最大 5MB）">压缩</button>
+              <button id="icy-unesc" type="button" title="把被转义的 JSON 文本（\\&quot; 等）还原为正常文本（最大 5MB）">去转义</button>
+              <button id="icy-u2c" type="button" title="把 \\uXXXX 转成中文等真实字符（最大 5MB）">Unicode转中文</button>
+            </div>
             <div class="icy-stats" id="icy-stats">解析中…</div>
           </div>
         </div>
       </div>
       <div class="icy-pathTips" id="icy-pathtips"></div>
+      <div class="icy-tx-overlay" id="icy-tx-overlay">
+        <div class="icy-tx" id="icy-tx-box" role="dialog" aria-modal="true" aria-labelledby="icy-tx-title">
+          <div class="icy-tx-head">
+            <span class="icy-tx-title" id="icy-tx-title"></span>
+            <button id="icy-tx-close" type="button" title="关闭 (Esc)">✕</button>
+          </div>
+          <div class="icy-tx-meta" id="icy-tx-meta"></div>
+          <pre class="icy-tx-preview" id="icy-tx-preview"></pre>
+          <div class="icy-tx-more" id="icy-tx-more"></div>
+          <div class="icy-tx-actions">
+            <button id="icy-tx-copy" type="button" title="复制完整结果到剪贴板">复制结果</button>
+            <button id="icy-tx-download" type="button" title="下载完整结果文件">下载 .json</button>
+            <button id="icy-tx-apply" type="button" title="把当前文档替换为这个结果并重新解析">解析此结果</button>
+            <span class="icy-tx-msg" id="icy-tx-msg"></span>
+          </div>
+        </div>
+      </div>
       <div class="icy-toast" id="icy-toast"></div>`;
     document.body.appendChild(root);
 
     const q = (sel) => root.querySelector(sel);
     st.root = root;
+    st.backBar = q('#icy-backbar');
     st.body = q('#icy-body');
     st.spacer = q('#icy-spacer');
     st.panel = q('#icy-panel');
@@ -147,10 +270,25 @@
     st.searchInput = q('#icy-q');
     st.undoBtn = q('#icy-undo');
     st.redoBtn = q('#icy-redo');
+    st.toolBtns = [q('#icy-fmt'), q('#icy-min'), q('#icy-unesc'), q('#icy-u2c')];
+    st.txOverlay = q('#icy-tx-overlay');
+    st.txTitle = q('#icy-tx-title');
+    st.txMeta = q('#icy-tx-meta');
+    st.txPreview = q('#icy-tx-preview');
+    st.txMore = q('#icy-tx-more');
+    st.txMsg = q('#icy-tx-msg');
+    st.txClose = q('#icy-tx-close');
+    st.txCopy = q('#icy-tx-copy');
+    st.txDownload = q('#icy-tx-download');
+    st.txApply = q('#icy-tx-apply');
     wireEvents(q);
   }
 
   function wireEvents(q) {
+    const evAbort = new AbortController();
+    st.evAbort = evAbort;
+    const sig = evAbort.signal;
+    if (st.backBar) q('#icy-back').addEventListener('click', () => backToEntry());
     // 面板最小化 / 还原
     const applyPanelState = () => {
       st.panel.classList.toggle('min', st.panelMin);
@@ -185,7 +323,7 @@
         requestAnimationFrame(() => { tick = false; render(false); });
       }
     });
-    window.addEventListener('resize', () => render(true));
+    window.addEventListener('resize', () => render(true), { signal: sig });
 
     // 面板按钮
     q('#icy-copy').addEventListener('click', copySelectedValue);
@@ -220,10 +358,12 @@
     });
 
     // 搜索
-    let deb = 0;
     st.searchInput.addEventListener('input', () => {
-      clearTimeout(deb);
-      deb = setTimeout(() => doSearch(st.searchInput.value.trim()), 250);
+      clearTimeout(st.searchDebTimer);
+      st.searchDebTimer = setTimeout(() => {
+        st.searchDebTimer = 0;
+        if (st.mounted) doSearch(st.searchInput.value.trim());
+      }, 250);
     });
     st.searchInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
@@ -232,6 +372,30 @@
     q('#icy-prev').addEventListener('click', () => step(-1));
     q('#icy-next').addEventListener('click', () => step(1));
     st.rawBtn.addEventListener('click', toggleRaw);
+
+    // 文本工具（格式化 / 压缩 / 去转义 / Unicode转中文）与结果弹层
+    st.toolBtns[0].addEventListener('click', () => runTransform('format'));
+    st.toolBtns[1].addEventListener('click', () => runTransform('compact'));
+    st.toolBtns[2].addEventListener('click', () => runTransform('unescape'));
+    st.toolBtns[3].addEventListener('click', () => runTransform('unicode'));
+    st.txClose.addEventListener('click', closeTx);
+    st.txOverlay.addEventListener('click', (e) => { if (e.target === st.txOverlay) closeTx(); });
+    st.txCopy.addEventListener('click', copyTxResult);
+    st.txDownload.addEventListener('click', downloadTxResult);
+    st.txApply.addEventListener('click', () => { if (st.tx) reloadDocument(st.tx.text); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && st.txOverlay && st.txOverlay.classList.contains('show')) {
+        e.preventDefault();
+        closeTx();
+      }
+    }, { signal: sig });
+    // Alt+← 返回输入页（仅入口页模式，宿主网页接管时不拦截浏览器后退）
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && st.onBack) {
+        e.preventDefault();
+        backToEntry();
+      }
+    }, { signal: sig });
 
     // 在输入框/可编辑区域里打字时不抢 '/' 快捷键（面板的值文本域、搜索框、宿主页面输入框等）
     const isEditable = (el) => {
@@ -247,13 +411,20 @@
       // 搜索框在面板里：面板收起时先展开，否则 focus() 对 display:none 元素无效
       if (st.panelMin) togglePanel();
       st.searchInput.focus();
-    });
+    }, { signal: sig });
   }
 
   /* ---------------- 解析：三层通道 ----------------
-     1. Blob Worker（fetch 扩展脚本文本拼同源 Blob，性能最好）
+     1. Worker（独立线程解析，界面不阻塞，性能最好）
+        · 独立窗口 / 网页版：页面与 worker.js 同源，直接 new Worker(...)
+        · JSON 页面接管模式：很多站点的 CSP 会拦截页面源（含 blob:）的 Worker，直接创建会在
+          扩展错误页留下 CSP 报错；改为嵌入扩展源的隐藏 iframe（content/worker-host.html），
+          在扩展源里创建 Worker 再转发消息，彻底绕开页面 CSP
      2. background service worker（chrome.runtime 消息，扩展源上解析，最可靠）
      3. 主线程 core.js（content script 注入，最后兜底） */
+
+  const BRIDGE_FLAG = '__icyWorkerBridge';
+  const BRIDGE_READY_TIMEOUT = 8000;   // 桥接页迟迟未就绪（约 8 秒）→ 转后台解析
 
   function icyLog() {
     try {
@@ -265,23 +436,86 @@
 
   function attachWorker(w, onFail) {
     st.worker = w;
-    w.onmessage = (ev) => { revokeBlob(); onWorkerMsg(ev); };
+    st.channel = 'worker';
+    w.onmessage = (ev) => { onWorkerMsg(ev); };
     w.onerror = (e) => {
       icyLog('Worker 内部错误，转备用通道:', (e && e.message) || 'unknown');
       try { w.terminate(); } catch (e2) { /* 忽略 */ }
       st.worker = null;
-      revokeBlob();
       flushPending('解析通道中断，请重试');
       onFail();
     };
+  }
+
+  // 在扩展源隐藏 iframe 里创建 Worker（content/worker-host.html），通过 postMessage 转发消息。
+  // 返回与 Worker 同接口的对象：postMessage / terminate / onmessage / onerror。
+  // 页面 CSP 不作用于扩展源 iframe，因此不会触发 CSP 拦截与扩展错误页报错。
+  function createBridgeWorker() {
+    const iframe = document.createElement('iframe');
+    iframe.src = chrome.runtime.getURL('content/worker-host.html');
+    iframe.style.display = 'none';
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.setAttribute('tabindex', '-1');
+
+    let ready = false;
+    let dead = false;
+    let readyTimer = 0;
+    const queue = [];   // 桥接页就绪前先缓存请求（parse 紧跟创建发出）
+
+    const proxy = {
+      onmessage: null,
+      onerror: null,
+      postMessage(msg) {
+        if (dead) return;
+        if (!ready) { queue.push(msg); return; }
+        iframe.contentWindow.postMessage({ [BRIDGE_FLAG]: true, msg }, '*');
+      },
+      terminate() {
+        if (dead) return;
+        dead = true;
+        clearTimeout(readyTimer);
+        window.removeEventListener('message', onMsg);
+        queue.length = 0;
+        try { iframe.remove(); } catch (e) { /* 忽略 */ }
+      },
+    };
+
+    const fail = (message) => {
+      if (dead) return;
+      icyLog('Worker 桥接失败，转后台解析:', message);
+      if (typeof proxy.onerror === 'function') proxy.onerror({ message });
+      else { proxy.terminate(); startBackground(); }
+    };
+
+    const onMsg = (ev) => {
+      if (ev.source !== iframe.contentWindow) return;   // 只认桥接 iframe 发来的消息
+      const d = ev.data;
+      if (!d || d[BRIDGE_FLAG] !== true) return;
+      if (d.ready) {
+        if (ready || dead) return;
+        ready = true;
+        clearTimeout(readyTimer);
+        icyLog('Worker 桥接页就绪，已启用扩展源 Worker');
+        for (const m of queue) iframe.contentWindow.postMessage({ [BRIDGE_FLAG]: true, msg: m }, '*');
+        queue.length = 0;
+        return;
+      }
+      if (d.hostError) { fail(String(d.hostError)); return; }
+      if (typeof proxy.onmessage === 'function') proxy.onmessage({ data: d.msg });
+    };
+
+    window.addEventListener('message', onMsg);
+    (document.documentElement || document.body).appendChild(iframe);
+    readyTimer = setTimeout(() => fail('桥接页 ' + (BRIDGE_READY_TIMEOUT / 1000) + ' 秒内未就绪'), BRIDGE_READY_TIMEOUT);
+    return proxy;
   }
 
   function startWorker() {
     icyLog('JSON 页面, 文本大小:', fmtBytes(st.rawText.length),
       '| 主线程 core 已注入:', typeof window.__ICY_CORE__ !== 'undefined');
 
-    // 独立窗口运行在扩展页面（chrome-extension://）：与 src/worker.js 同源，可直接加载，
-    // 无需 Blob 拼装；也不能走 background 兜底（其缓存按 tabId 区分，扩展窗口没有 tabId 会串缓存），
+    // 独立窗口运行在扩展页面（chrome-extension://）：与 src/worker.js 同源，可直接加载；
+    // 也不能走 background 兜底（其缓存按 tabId 区分，扩展窗口没有 tabId 会串缓存），
     // Worker 失败时直接用页面已加载的 core.js 在主线程解析。
     if (st.standalone) {
       let w = null;
@@ -303,37 +537,19 @@
       return;
     }
 
-    const coreUrl = chrome.runtime.getURL('src/core.js');
-    const workerUrl = chrome.runtime.getURL('src/worker.js');
-    Promise.all([fetchText(coreUrl), fetchText(workerUrl)])
-      .then(([coreText, workerText]) => {
-        let w = null;
-        try {
-          const blob = new Blob([coreText + '\n' + workerText], { type: 'text/javascript' });
-          st.blobUrl = URL.createObjectURL(blob);
-          w = new Worker(st.blobUrl);
-          icyLog('Blob Worker 创建成功');
-        } catch (e) {
-          icyLog('Blob Worker 创建失败（可能被页面 CSP 拦截），转后台解析:', e.message);
-          w = null;
-        }
-        if (w) {
-          attachWorker(w, startBackground);
-          w.postMessage({ type: 'parse', text: st.rawText });
-          return;
-        }
-        startBackground();
-      })
-      .catch((e) => {
-        icyLog('fetch 扩展脚本失败，转后台解析:', (e && e.message) || e);
-        startBackground();
-      });
-  }
-
-  function revokeBlob() {
-    if (!st.blobUrl) return;
-    try { URL.revokeObjectURL(st.blobUrl); } catch (e) { /* 忽略 */ }
-    st.blobUrl = null;
+    // JSON 页面接管模式：把 Worker 放进扩展源隐藏 iframe，避免页面 CSP 拦截并产生扩展报错
+    let w = null;
+    try {
+      w = createBridgeWorker();
+    } catch (e) {
+      icyLog('Worker 桥接创建失败，转后台解析:', (e && e.message) || e);
+    }
+    if (w) {
+      attachWorker(w, startBackground);
+      w.postMessage({ type: 'parse', text: st.rawText });
+      return;
+    }
+    startBackground();
   }
 
   // 通道中断时把悬挂中的请求全部回调掉，避免面板永远停在"加载中…"
@@ -343,22 +559,16 @@
     st.pending.clear();
     for (const p of items) {
       try {
-        if (p.kind === 'replace') p.fn(errMsg || '解析通道中断', null);
+        if (p.kind === 'replace' || p.kind === 'transform') p.fn(errMsg || '解析通道中断', null);
         else p.fn(null);
       } catch (e) { /* 忽略单个回调异常 */ }
     }
   }
 
-  function fetchText(url) {
-    return fetch(url).then((resp) => {
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      return resp.text();
-    });
-  }
-
   function startBackground() {
     if (st.bgTried) { startMainThread(); return; }
     st.bgTried = true;
+    st.channel = 'background';
     icyLog('使用 background service worker 解析');
     try {
       chrome.runtime.sendMessage({ type: 'icy-parse', text: st.rawText }, (resp) => {
@@ -379,6 +589,7 @@
   }
 
   function startMainThread() {
+    st.channel = 'main';
     const C = window.__ICY_CORE__;
     if (!C) {
       showFatal('无法加载解析核心：Worker / 后台 / 主线程三条通道均失败。' +
@@ -387,6 +598,7 @@
     }
     icyLog('使用主线程 core.js 解析');
     setTimeout(() => {
+      if (!st.mounted) return;
       try {
         const t0 = performance.now();
         let value;
@@ -414,9 +626,16 @@
   }
 
   function onWorkerMsg(e) {
+    if (!st.mounted) return;
     const m = e.data || {};
     if (m.type === 'error') { showParseError(m.message); return; }
     if (m.type === 'parsed') { onParsed(m); return; }
+    if (m.type === 'transform-result') {
+      const p = st.pending.get(m.id);
+      st.pending.delete(m.id);
+      if (p) p.fn(m.ok ? null : (m.message || '转换失败'), m.text, m.ms);
+      return;
+    }
     if (m.type === 'subtree-result' || m.type === 'replace-result') {
       const p = st.pending.get(m.id);
       st.pending.delete(m.id);
@@ -496,7 +715,9 @@
   /* ---------------- 虚拟滚动渲染 ---------------- */
 
   function render(force) {
-    if (st.rawMode || !st.visible) return;
+    if (!st.mounted || !st.body) return;
+    if (st.rawMode) { renderRaw(force); return; }
+    if (!st.visible) return;
     const totalRows = st.visible.length;
     st.spacer.style.height = (totalRows * ROW_H) + 'px';
 
@@ -512,6 +733,56 @@
     let html = '';
     for (let r = start; r < end; r++) html += rowHTML(r);
     st.spacer.innerHTML = html;
+  }
+
+  /* ---------------- 原始文本视图（虚拟滚动） ----------------
+     直接把全文塞进一个 <pre> 会让浏览器排版百万级字符而卡死，
+     这里按「行 + 超长行分段」建立偏移索引，只渲染视口 ±BUFFER 段文本。 */
+
+  function buildRawRows() {
+    const text = st.rawText;
+    const n = text.length;
+    const rows = [];
+    let lineStart = 0;
+    while (lineStart < n) {
+      let lineEnd = text.indexOf('\n', lineStart);
+      if (lineEnd === -1) lineEnd = n;
+      for (let p = lineStart; p < lineEnd; p += RAW_CHUNK) {
+        rows.push(p, Math.min(p + RAW_CHUNK, lineEnd));
+      }
+      lineStart = lineEnd + 1;
+    }
+    if (!rows.length) rows.push(0, 0); // 空文档也保留 1 行
+    st.rawRows = Int32Array.from(rows);
+    st.rawRowCount = rows.length >> 1;
+  }
+
+  function renderRaw(force) {
+    if (!st.mounted || !st.body || !st.rawRows) return;
+    const totalRows = st.rawRowCount;
+    st.spacer.style.height = (totalRows * RAW_ROW_H) + 'px';
+
+    const top = st.body.scrollTop;
+    const h = st.body.clientHeight;
+    let start = Math.floor(top / RAW_ROW_H) - BUFFER;
+    let end = Math.ceil((top + h) / RAW_ROW_H) + BUFFER;
+    if (start < 0) start = 0;
+    if (end > totalRows) end = totalRows;
+    if (!force && start === st.lastStart && end === st.lastEnd) return;
+    st.lastStart = start; st.lastEnd = end;
+
+    const text = st.rawText;
+    const frag = document.createDocumentFragment();
+    for (let r = start; r < end; r++) {
+      const a = st.rawRows[r * 2], b = st.rawRows[r * 2 + 1];
+      const div = document.createElement('div');
+      div.className = 'icy-rawrow';
+      div.style.top = (r * RAW_ROW_H) + 'px';
+      div.textContent = text.slice(a, b);
+      frag.appendChild(div);
+    }
+    st.spacer.textContent = '';
+    st.spacer.appendChild(frag);
   }
 
   function parentIsArray(i) {
@@ -749,6 +1020,7 @@
     const i = st.selLine;
     if (i < 0 || i >= st.total) {
       st.pathEl.value = ''; st.keyEl.value = ''; st.valueEl.value = '';
+      st.valueEl.readOnly = false;
       fitInput(st.pathEl); fitInput(st.keyEl);
       st.linkEl.style.display = 'none';
       st.selValueText = '';
@@ -760,6 +1032,8 @@
     fitInput(st.pathEl); fitInput(st.keyEl);
     st.linkEl.style.display = 'none';
     st.valueEl.style.color = '';
+    st.valueEl.readOnly = false;
+    showMsg('');
     st.valueEl.value = '加载中…';
     st.selValueText = '';
     st.valueState = 'loading';
@@ -767,18 +1041,30 @@
     requestValue(i, (text) => {
       if (st.selLine !== i) return;
       if (text == null) {
+        st.valueEl.readOnly = false;
         st.valueEl.value = '（无法获取该节点的值）';
         st.valueState = 'error';
         return;
       }
       const C = window.__ICY_CORE__;
       st.selValueText = text;
-      st.valueEl.value = text;
-      st.valueState = C && C.isTruncated(text) ? 'truncated' : 'ready';
+      if (text.length > PANEL_VALUE_PREVIEW) {
+        st.valueEl.readOnly = true;
+        st.valueEl.value = text.slice(0, PANEL_VALUE_PREVIEW) +
+          '\n…（节点内容共 ' + text.length.toLocaleString() + ' 字符，面板仅预览前 ' +
+          fmtBytes(PANEL_VALUE_PREVIEW) + '，已省略 ' + (text.length - PANEL_VALUE_PREVIEW).toLocaleString() +
+          ' 字符；可点「复制值」复制节点内容（上限 2MB），过大的节点不支持在面板中直接修改）';
+        st.valueState = 'truncated';
+        showMsg('该节点内容较大，面板仅预览前 64 KB（完整内容可点「复制值」复制）', true);
+      } else {
+        st.valueEl.readOnly = false;
+        st.valueEl.value = text;
+        st.valueState = C && C.isTruncated(text) ? 'truncated' : 'ready';
+      }
       const t = text.trim();
       if (/^"https?:\/\//.test(t)) {
         st.linkEl.href = t.slice(1, -1);
-        st.linkEl.style.display = 'inline';
+        st.linkEl.style.display = 'inline-flex';
       }
     });
   }
@@ -1037,7 +1323,7 @@
     // 值还在加载 / 取不到 / 被截断时禁止写回，否则会把空串或截断文本写进文档
     if (st.valueState === 'loading') { showMsg('节点值仍在加载，请稍候再试'); return; }
     if (st.valueState === 'error') { showMsg('无法获取该节点的值，不能修改'); return; }
-    if (st.valueState === 'truncated') { showMsg('该节点超过 2MB，不支持在面板中编辑'); return; }
+    if (st.valueState === 'truncated') { showMsg('该节点内容过大，面板仅展示预览，不支持直接修改（可点「复制值」）'); return; }
     const before = st.selValueText;
     const after = st.valueEl.value;
     if (before === after) { showMsg('内容未变化'); return; }
@@ -1088,8 +1374,9 @@
   }
 
   function updateHistoryButtons() {
-    st.undoBtn.style.visibility = st.hIndex >= 0 ? 'visible' : 'hidden';
-    st.redoBtn.style.visibility = st.hIndex < st.history.length - 1 ? 'visible' : 'hidden';
+    // 不可用时保持占位并置灰禁用，避免按钮忽隐忽现导致排版跳动
+    st.undoBtn.disabled = st.hIndex < 0;
+    st.redoBtn.disabled = st.hIndex >= st.history.length - 1;
   }
 
   function onReplaceDone(model, info) {
@@ -1167,27 +1454,255 @@
     }
   }
 
+  /* ---------------- 文本工具（格式化 / 压缩 / 去转义 / Unicode转中文） ---------------- */
+
+  function byteSize(text) {
+    try { return new Blob([text]).size; } catch (e) { return text.length; }
+  }
+
+  function setToolBusy(b) {
+    st.transforming = b;
+    if (!st.toolBtns) return;
+    for (const btn of st.toolBtns) btn.disabled = b;
+  }
+
+  function runTransform(op) {
+    const info = TX_OPS[op];
+    if (!info) return;
+    if (st.busy || st.transforming) { showMsg('上一个操作尚未完成，请稍候'); return; }
+    // 大文档保护：转换结果往往是原文的数倍，且要整段生成、复制或下载；
+    // Worker 虽不阻塞界面，但 5MB 以上的转换耗时和内存都不划算，直接提示不做。
+    if (rawByteSize() > TX_MAX_BYTES) {
+      showMsg('文档超过 ' + fmtBytes(rawByteSize()) + '，为避免卡顿不支持文本转换（上限 5 MB）');
+      return;
+    }
+    if ((op === 'format' || op === 'compact') && st.parseFailed) {
+      showMsg('当前 JSON 解析失败，无法' + info.label + '；可先尝试「去转义」或检查语法');
+      return;
+    }
+    if (!st.worker && st.channel === 'main' && rawByteSize() > TX_MAIN_MAX_BYTES) {
+      showMsg('当前环境未启用 Worker，超过 1 MB 的文档不支持文本转换');
+      return;
+    }
+
+    closeTx();
+    showMsg('正在生成' + info.label + '结果…');
+    setToolBusy(true);
+    const t0 = performance.now();
+    const rawText = st.rawText;
+    const token = ++st.txToken;
+    let finished = false;
+    const done = (err, text, ms) => {
+      // 已返回入口页 / 文档已重新载入 / 本次请求已结束：丢弃迟到的回调，避免操作已销毁的 DOM
+      if (finished || !st.mounted || st.txToken !== token || !st.transforming) return;
+      finished = true;
+      setToolBusy(false);
+      if (err) { showMsg(String(err)); return; }
+      if (typeof text !== 'string') { showMsg(info.label + '失败：未返回结果'); return; }
+      showMsg('');
+      openTxResult(op, text, ms == null ? performance.now() - t0 : ms);
+    };
+
+    if (st.worker) {
+      const id = ++st.reqSeq;
+      st.pending.set(id, { fn: done, kind: 'transform' });
+      const msg = { type: 'transform', id, op };
+      if (info.raw) msg.text = rawText;
+      st.worker.postMessage(msg);
+      return;
+    }
+
+    if (st.channel === 'background') {
+      const id = ++st.reqSeq;
+      const msg = { type: 'icy-transform', id, op };
+      if (info.raw) msg.text = rawText;
+      try {
+        chrome.runtime.sendMessage(msg, (resp) => {
+          const err = chrome.runtime.lastError;
+          if (err || !resp) { done(err ? (err.message || String(err)) : '后台无响应', null); return; }
+          if (resp.type !== 'transform-result') { done('后台返回格式错误', null); return; }
+          done(resp.ok ? null : (resp.message || '转换失败'), resp.text, resp.ms);
+        });
+      } catch (e) {
+        done(String((e && e.message) || e), null);
+      }
+      return;
+    }
+
+    // 主线程兜底（没有 Worker / 后台时）：已有 1MB 上限保护，放到宏任务里让界面先刷新
+    setTimeout(() => {
+      if (!st.mounted || finished || !st.transforming || st.txToken !== token) return;
+      try {
+        const C = window.__ICY_CORE__;
+        if (!C) throw new Error('解析核心未加载，无法转换');
+        let text;
+        if (info.raw) {
+          text = C.transformRawText(rawText, op);
+        } else {
+          if (st.rootValue == null) throw new Error('当前环境无法访问解析结果，请刷新页面重试');
+          text = C.transformValue(st.rootValue, op);
+        }
+        done(null, text, performance.now() - t0);
+      } catch (e) {
+        done(String((e && e.message) || e), null);
+      }
+    }, 0);
+  }
+
+  function openTxResult(op, text, ms) {
+    const info = TX_OPS[op];
+    const inBytes = rawByteSize();
+    const outBytes = byteSize(text);
+    st.tx = { op, label: info.label, text, inBytes, outBytes, ms: Math.max(0, Math.round(ms || 0)) };
+    st.txTitle.textContent = info.label + '结果';
+    st.txMeta.textContent = fmtBytes(inBytes) + ' → ' + fmtBytes(outBytes) +
+      ' · 用时 ' + st.tx.ms + ' ms';
+    const cut = Math.min(text.length, TX_PREVIEW_CHARS);
+    st.txPreview.textContent = text.slice(0, cut);
+    if (text.length > cut) {
+      st.txMore.textContent = '为避免卡顿，仅预览前 64 KB（完整结果 ' + fmtBytes(outBytes) +
+        '，请点击「复制结果」或「下载 .json」）';
+      st.txMore.style.display = '';
+    } else {
+      st.txMore.textContent = '';
+      st.txMore.style.display = 'none';
+    }
+    st.txMsg.textContent = '';
+    st.txCopy.disabled = false;
+    st.txDownload.disabled = false;
+    clearTimeout(st.txCopy._timer);
+    st.txCopy.textContent = '复制结果';
+    st.txCopy.classList.remove('icy-copied');
+    // 原文解析失败（或去转义得到新文档）时提供「解析此结果」
+    st.txApply.style.display = (st.parseFailed || op === 'unescape') ? '' : 'none';
+    st.txOverlay.classList.add('show');
+  }
+
+  function closeTx() {
+    if (!st.txOverlay) return;
+    st.txOverlay.classList.remove('show');
+    st.tx = null;
+    st.txPreview.textContent = '';
+    st.txMore.textContent = '';
+    st.txMsg.textContent = '';
+  }
+
+  function copyTxResult() {
+    if (!st.tx) return;
+    const text = st.tx.text;
+    const sizeText = fmtBytes(st.tx.outBytes);
+    const ok = () => {
+      st.txCopy.textContent = '已复制';
+      st.txCopy.classList.add('icy-copied');
+      clearTimeout(st.txCopy._timer);
+      st.txCopy._timer = setTimeout(() => {
+        st.txCopy.textContent = '复制结果';
+        st.txCopy.classList.remove('icy-copied');
+      }, 1200);
+      st.txMsg.textContent = '已复制 ' + sizeText + ' 到剪贴板';
+    };
+    const fail = (e) => {
+      st.txMsg.textContent = '复制失败：' + ((e && e.message) || e) + '（可下载结果文件）';
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok, () => {
+        try { legacyCopy(text); ok(); } catch (e) { fail(e); }
+      });
+    } else {
+      try { legacyCopy(text); ok(); } catch (e) { fail(e); }
+    }
+  }
+
+  function downloadTxResult() {
+    if (!st.tx) return;
+    const info = TX_OPS[st.tx.op];
+    let url = '';
+    try {
+      const blob = new Blob([st.tx.text], { type: 'application/json;charset=utf-8' });
+      url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'icy-' + info.file + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      st.txMsg.textContent = '已开始下载 icy-' + info.file + '.json';
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } }, 10000);
+    } catch (e) {
+      if (url) { try { URL.revokeObjectURL(url); } catch (e2) { /* 忽略 */ } }
+      st.txMsg.textContent = '下载失败：' + ((e && e.message) || e);
+    }
+  }
+
+  // 用转换结果替换当前文档并重新解析（解析失败 → 去转义 → 查看树的链路）
+  function reloadDocument(text) {
+    closeTx();
+    setToolBusy(false);
+    st.txToken++;
+    if (st.worker) {
+      try { st.worker.onmessage = null; st.worker.onerror = null; st.worker.terminate(); } catch (e) { /* 忽略 */ }
+      st.worker = null;
+    }
+    flushPending('文档已重新载入');
+    st.pending.clear();
+    const errBox = st.root.querySelector('.icy-error');
+    if (errBox) errBox.remove();
+    st.rawMode = false;
+    st.rawRows = null; st.rawRowCount = 0;
+    st.rawBtn.classList.remove('icy-active');
+    st.spacer.style.display = '';
+    st.spacer.style.height = '0px';
+    st.spacer.innerHTML = '';
+    st.body.scrollTop = 0;
+    st.parseFailed = false;
+    st.autoUnescaped = false;
+    st.rawText = String(text == null ? '' : text);
+    st.rawBytes = -1;
+    st.total = 0; st.depth = 0; st.parseMs = 0;
+    st.kinds = null; st.indents = null; st.keys = null; st.previews = null;
+    st.close = null; st.parent = null; st.counts = null;
+    st.visible = null; st.isLast = null;
+    st.collapsed = new Set();
+    st.lineRefs = null; st.rootValue = null;
+    st.selLine = -1; st.selParts = []; st.selFlags = [];
+    st.selValueText = ''; st.valueState = 'idle';
+    st.history = []; st.hIndex = -1;
+    updateHistoryButtons();
+    st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 };
+    if (st.searchInput) st.searchInput.value = '';
+    st.countEl.textContent = '';
+    st.lastStart = -1; st.lastEnd = -1;
+    st.busy = false;
+    st.bgTried = false;
+    st.channel = null;
+    st.statsEl.textContent = '解析中…';
+    st.pathTips.textContent = '';
+    showMsg('');
+    updatePanel();
+    startWorker();
+  }
+
   /* ---------------- 杂项 ---------------- */
 
   // 切到原始文本视图（幂等）：解析失败时这是唯一能展示的视图
   function showRawView() {
     st.rawMode = true;
     st.rawBtn.classList.add('icy-active');
-    st.spacer.style.display = 'none';
-    if (!st.body.querySelector('.icy-raw')) {
-      const p = document.createElement('pre');
-      p.className = 'icy-raw';
-      p.textContent = st.rawText;
-      st.body.appendChild(p);
-    }
+    buildRawRows();
+    st.spacer.style.display = '';
+    st.spacer.textContent = '';
+    st.spacer.style.height = (st.rawRowCount * RAW_ROW_H) + 'px';
+    st.lastStart = -1; st.lastEnd = -1;
+    renderRaw(true);
   }
 
   function hideRawView() {
     st.rawMode = false;
     st.rawBtn.classList.remove('icy-active');
     st.spacer.style.display = '';
-    const pre = st.body.querySelector('.icy-raw');
-    if (pre) pre.remove();
+    st.spacer.textContent = '';
+    st.rawRows = null; st.rawRowCount = 0;
+    st.lastStart = -1; st.lastEnd = -1;
     render(true);
   }
 
@@ -1202,15 +1717,17 @@
     }
   }
 
-  function showMsg(msg) {
+  function showMsg(msg, info) {
     st.msgEl.textContent = msg || '';
+    st.msgEl.classList.toggle('icy-msg-info', !!info);
     clearTimeout(st.msgTimer);
     if (msg) st.msgTimer = setTimeout(() => { st.msgEl.textContent = ''; }, 4000);
   }
 
   function updateStats() {
     st.statsEl.textContent =
-      `${fmtBytes(rawByteSize())} · ${st.total.toLocaleString()} 行 · 深度 ${st.depth} · 解析 ${Math.round(st.parseMs)}ms`;
+      `${fmtBytes(rawByteSize())} · ${st.total.toLocaleString()} 行 · 深度 ${st.depth} · 解析 ${Math.round(st.parseMs)}ms` +
+      (st.autoUnescaped ? ' · 已自动去转义后解析' : '');
     // Chrome 单个元素高度上限约 3355 万像素，超出后虚拟滚动的定位会失真
     if (st.visible && st.visible.length * ROW_H > 33000000) {
       st.statsEl.textContent += ' · ⚠ 文档过大，滚动定位可能不精确';
@@ -1220,10 +1737,8 @@
   // 原始文本字节数只算一次（每次"修改/撤销"都会重算统计，不能反复构造几十 MB 的 Blob）
   function rawByteSize() {
     if (st.rawBytes >= 0) return st.rawBytes;
-    let b;
-    try { b = new Blob([st.rawText]).size; } catch (e) { b = st.rawText.length; }
-    st.rawBytes = b;
-    return b;
+    st.rawBytes = byteSize(st.rawText);
+    return st.rawBytes;
   }
 
   function fmtBytes(n) {

@@ -165,9 +165,144 @@
     return root;
   }
 
+  // 把4位十六进制转成数值，非法返回 -1
+  function hex4At(s, start) {
+    if (start + 4 > s.length) return -1;
+    let code = 0;
+    for (let i = start; i < start + 4; i++) {
+      const c = s.charCodeAt(i);
+      let v;
+      if (c >= 48 && c <= 57) v = c - 48;
+      else if (c >= 65 && c <= 70) v = c - 55;
+      else if (c >= 97 && c <= 102) v = c - 87;
+      else return -1;
+      code = (code << 4) | v;
+    }
+    return code;
+  }
+
+  // Unicode 转中文：只替换字符串字面量里可安全落地的 \uXXXX 转义；
+  // 引号、反斜杠、控制字符、孤立代理项保持原转义，确保结果仍是合法 JSON。
+  // 逐字符扫描只为正确识别字符串边界，命中时才切片拼接，未命中零拷贝返回原串。
+  function unicodeToCnText(text) {
+    const s = String(text);
+    const out = [];
+    let last = 0, inStr = false, changed = false;
+    const n = s.length;
+    for (let i = 0; i < n; i++) {
+      const c = s.charCodeAt(i);
+      if (!inStr) {
+        if (c === 34) inStr = true;
+        continue;
+      }
+      if (c === 34) { inStr = false; continue; }
+      if (c !== 92) continue; // 只处理反斜杠转义
+      const next = i + 1 < n ? s.charCodeAt(i + 1) : 0;
+      if (next !== 117) { i++; continue; } // 跳过被转义字符（\"、\\ 等），避免误判字符串结束
+      const code = hex4At(s, i + 2);
+      if (code < 0) continue; // 不是合法 \uXXXX
+      let rep = null, consume = 6;
+      if (code >= 0xD800 && code <= 0xDBFF && i + 12 <= n &&
+          s.charCodeAt(i + 6) === 92 && s.charCodeAt(i + 7) === 117) {
+        const low = hex4At(s, i + 8);
+        if (low >= 0xDC00 && low <= 0xDFFF) {
+          rep = String.fromCodePoint(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00));
+          consume = 12;
+        }
+      }
+      if (rep === null) {
+        if (code < 0x20 || code === 0x22 || code === 0x5C ||
+            (code >= 0xD800 && code <= 0xDFFF)) {
+          i += 5; // 必须继续转义的码位，原样保留
+          continue;
+        }
+        rep = String.fromCharCode(code);
+      }
+      out.push(s.slice(last, i), rep);
+      last = i + consume;
+      i += consume - 1;
+      changed = true;
+    }
+    if (!changed) return { text: s, changed: false };
+    out.push(s.slice(last));
+    return { text: out.join(''), changed: true };
+  }
+
+  // 去转义：把被转义过的 JSON 文本还原（\" -> "、\\ -> \ 等）。
+  // 已是合法 JSON 的文本不做有损全文替换，避免破坏引号和结构。
+  function unescapeText(text) {
+    const s = String(text);
+    const t = s.trim();
+    if (!t) throw new Error('内容为空');
+
+    // 1) 整段是带外层引号的转义字符串：\" 等解码后得到里面的文本
+    if (t.indexOf('\\') !== -1 && t.length >= 2 &&
+        t.charCodeAt(0) === 34 && t.charCodeAt(t.length - 1) === 34) {
+      let v;
+      try { v = JSON.parse(t); } catch (e) { v = undefined; }
+      if (typeof v === 'string') return { text: v, changed: true };
+    }
+
+    // 2) 没有外层引号、但整段是被转义的 JSON：包一层引号交给 JSON.parse 解码
+    if (s.indexOf('\\') !== -1) {
+      try {
+        const v = JSON.parse('"' + t + '"');
+        if (typeof v === 'string') return { text: v, changed: true };
+      } catch (e) { /* 含未转义引号或真实换行，走下面的兜底 */ }
+    }
+
+    // 3) 本身已是合法 JSON：拒绝破坏性替换
+    let validJson = false;
+    try { JSON.parse(s); validJson = true; } catch (e) { /* 不是合法 JSON */ }
+    if (validJson) throw new Error('当前文本已是标准 JSON，无需去转义');
+
+    // 4) 兜底：单次扫描去掉 \", \\, \/ 的转义（保留 \n 等其余转义与原始换行）
+    const out = [];
+    let last = 0, changed = false;
+    for (let i = 0; i < s.length - 1; i++) {
+      if (s.charCodeAt(i) !== 92) continue;
+      const n = s.charCodeAt(i + 1);
+      if (n === 34 || n === 92 || n === 47) {
+        out.push(s.slice(last, i), s.charAt(i + 1));
+        last = i + 2;
+        i++;
+        changed = true;
+      }
+    }
+    if (!changed) throw new Error('未发现可去除的转义字符（\\"、\\\\ 等）');
+    out.push(s.slice(last));
+    return { text: out.join(''), changed: true };
+  }
+
+  // 整篇 JSON 文本的格式化 / 压缩（基于已解析的值，语义不变）
+  function transformValue(value, op) {
+    let s;
+    if (op === 'format') s = JSON.stringify(value, null, 2);
+    else if (op === 'compact') s = JSON.stringify(value);
+    else throw new Error('未知的 JSON 转换类型：' + op);
+    if (typeof s !== 'string') throw new Error('无法序列化当前 JSON');
+    return s;
+  }
+
+  // 整篇原文的字符级转换入口（Unicode转中文 / 去转义）
+  function transformRawText(text, op) {
+    if (op === 'unicode') {
+      const r = unicodeToCnText(text);
+      if (!r.changed) throw new Error('文本中没有可转换的 \\uXXXX 编码');
+      return r.text;
+    }
+    if (op === 'unescape') {
+      const r = unescapeText(text);
+      if (!r.changed) throw new Error('未发现可去除的转义字符（\\"、\\\\ 等）');
+      return r.text;
+    }
+    throw new Error('未知的文本转换类型：' + op);
+  }
+
   global.__ICY_CORE__ = {
     K_KV, K_OPEN_OBJ, K_OPEN_ARR, K_CLOSE, K_EMPTY,
     MAX_VALUE_CHARS, TRUNCATE_SUFFIX,
     flatten, stringifyNode, isTruncated, parseEditedText, replaceAt,
+    unicodeToCnText, unescapeText, transformValue, transformRawText,
   };
 })(typeof self !== 'undefined' ? self : this);

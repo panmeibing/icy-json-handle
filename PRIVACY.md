@@ -1,7 +1,7 @@
 # Icy JSON Handle 隐私政策 / Privacy Policy
 
 **生效日期 / Effective date:** 2026-12-22  
-**适用版本 / Applies to:** Icy JSON Handle 1.0.0 及以后版本  
+**适用版本 / Applies to:** Icy JSON Handle 1.1.0 及以后版本\
 **开发者 / Developer:** Icy JSON Handle（独立开发者 / independent developer）  
 **联系方式 / Contact:** [GitHub Issues](https://github.com/panmeibing/icy-json-handle/issues)
 
@@ -45,7 +45,7 @@
 |---|---|
 | `host_permissions: <all_urls>` | 仅用于在页面加载伊始（`document_start`）运行一个轻量内容脚本，检查页面 `document.contentType` 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。 |
 | `scripting` | 确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 `content/viewer.css`、`src/core.js` 与 `content/viewer.js`，用于渲染树形界面。不加载任何远程代码。 |
-| `web_accessible_resources`（`src/core.js`、`src/worker.js`） | 供内容脚本读取同一安装包内的这两个脚本，拼接为同源的 Blob Worker 在本机解析 JSON（不发起外部请求）。 |
+| `web_accessible_resources`（`content/worker-host.html`） | 扩展源上的 Worker 桥接页：内容脚本把它作为隐藏 iframe 嵌入 JSON 页面，在扩展源内加载同包脚本创建解析用 Web Worker，避免页面 CSP 拦截 Worker 并在扩展错误页产生报错（不发起任何外部请求）。 |
 
 扩展没有申请 `tabs`、`cookies`、`webRequest`、`downloads`、`history`、`bookmarks`、`management` 等任何额外权限。
 
@@ -119,7 +119,7 @@ The extension's single purpose is to view, search, collapse, copy, and edit JSON
 |---|---|
 | `host_permissions: <all_urls>` | Used solely to run a tiny content script at `document_start` that checks whether `document.contentType` is JSON. On non-JSON pages no page content is read and no viewer is injected. |
 | `scripting` | After confirming a page is JSON, injects the bundled `content/viewer.css`, `src/core.js`, and `content/viewer.js` into that tab on demand to render the tree UI. No remote code is loaded. |
-| `web_accessible_resources` (`src/core.js`, `src/worker.js`) | Lets the content script read these two bundled scripts and assemble a same-origin Blob Worker to parse JSON locally (no external requests). |
+| `web_accessible_resources` (`content/worker-host.html`) | An extension-origin worker bridge page: the content script embeds it as a hidden iframe on JSON pages and creates the parsing Web Worker from bundled scripts inside the extension origin, so page CSP cannot block the Worker or leave CSP errors in the extension's error page (no external requests). |
 
 The extension does not request `tabs`, `cookies`, `webRequest`, `downloads`, `history`, `bookmarks`, `management`, or any other permission.
 

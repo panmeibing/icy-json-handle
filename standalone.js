@@ -9,13 +9,47 @@
   const input = byId('sa-input');
   const goBtn = byId('sa-go');
   const clearBtn = byId('sa-clear');
+  const copyBtn = byId('sa-copy');
   const msgEl = byId('sa-msg');
   const fileInput = byId('sa-file');
   const fileBtn = byId('sa-file-btn');
   const urlInput = byId('sa-url');
   const urlBtn = byId('sa-url-btn');
 
+  const TOOL_BINDINGS = [
+    ['sa-fmt', 'format'],
+    ['sa-min', 'compact'],
+    ['sa-unesc', 'unescape'],
+    ['sa-uni', 'unicode'],
+  ];
+  const toolBtns = TOOL_BINDINGS.map(([id]) => byId(id)).filter(Boolean);
+  const TX_OPS = {
+    format: { label: '格式化' },
+    compact: { label: '压缩' },
+    unescape: { label: '去转义' },
+    unicode: { label: 'Unicode转中文' },
+  };
+
+  // Worker 与 core.js 始终同目录：从 core.js 的 <script src> 推导 worker.js 的绝对地址
+  function resolveWorkerUrl() {
+    const scripts = document.querySelectorAll('script[src]');
+    for (let i = 0; i < scripts.length; i++) {
+      const attr = scripts[i].getAttribute('src') || '';
+      if (/(^|\/)core\.js(?:[?#]|$)/.test(attr)) {
+        try { return new URL('worker.js', scripts[i].src).href; } catch (e) { /* 继续查找 */ }
+      }
+    }
+    return 'src/worker.js';
+  }
+  const workerUrl = resolveWorkerUrl();
+
   let busy = false;
+  let transforming = false;
+  // 文本工具阈值与查看器一致：Worker 最多处理 5 MB 原文；主线程兜底 1 MB；
+  // 256 KB 以内同步转换（实测解析 + 序列化仅几毫秒），不额外付 Worker 启动开销。
+  const TX_MAX_BYTES = 5 * 1024 * 1024;
+  const TX_MAIN_MAX_BYTES = 1 * 1024 * 1024;
+  const TX_SYNC_MAX_BYTES = 256 * 1024;
 
   // 超大文本不能整段放进 <textarea>：浏览器对几 MB 的文本做排版、滚动和光标定位会明显卡顿
   // （文件与 URL 本来就不经过输入框，所以它们一直流畅）。超过阈值的粘贴 / 拖入文本完整保存在内存里，
@@ -78,22 +112,325 @@
     setInfo('已接收 ' + size + ' 大段' + source + '文本：输入框仅只读预览前 ' + fmtSize(pv.shown) +
       '（完整内容保存在内存中）；点击「查看 JSON」或按 Ctrl/⌘ + Enter 解析完整内容，或点「清空」重新输入。');
     goBtn.textContent = '查看 JSON（' + size + '）';
+    return pv;
   };
+
+  // ---- 入口页文本工具：格式化 / 压缩 / 去转义 / Unicode转中文 ----
+  // 直接处理输入框文本（大文本预览态则处理内存中的全文），转换结果写回输入框，
+  // 用户确认后再点「查看 JSON」查看树形结构；不需要先进入查看器再展开面板。
+  const byteSize = (text) => {
+    try { return new Blob([text]).size; } catch (e) { return text.length; }
+  };
+
+  let txWorker = null;
+  let txSeq = 0;
+  const txPending = new Map();
+
+  function disposeTxWorker() {
+    if (txWorker) {
+      try { txWorker.terminate(); } catch (e) { /* 忽略 */ }
+      txWorker = null;
+    }
+    for (const p of txPending.values()) {
+      clearTimeout(p.timer);
+      try { p.reject(new Error('文本转换已取消')); } catch (e) { /* 忽略 */ }
+    }
+    txPending.clear();
+  }
+
+  function ensureTxWorker() {
+    if (txWorker) return txWorker;
+    if (!workerUrl) return null;
+    try {
+      const w = new Worker(workerUrl);
+      w.onmessage = (ev) => {
+        const m = ev.data || {};
+        if (m.type !== 'transform-text-result') return;
+        const p = txPending.get(m.id);
+        if (!p) return;
+        txPending.delete(m.id);
+        clearTimeout(p.timer);
+        if (m.ok) p.resolve({ text: m.text, ms: m.ms });
+        else p.reject(new Error(m.message || '转换失败'));
+      };
+      w.onerror = (ev) => {
+        const err = new Error('文本转换 Worker 出错：' + ((ev && ev.message) || '未知错误'));
+        const items = Array.from(txPending.values());
+        txPending.clear();
+        for (const p of items) {
+          clearTimeout(p.timer);
+          p.reject(err);
+        }
+        if (txWorker === w) {
+          try { w.terminate(); } catch (e) { /* 忽略 */ }
+          txWorker = null;
+        }
+      };
+      txWorker = w;
+      return w;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function transformInWorker(text, op) {
+    return new Promise((resolve, reject) => {
+      const w = ensureTxWorker();
+      if (!w) { reject(new Error('WORKER_UNAVAILABLE')); return; }
+      const id = ++txSeq;
+      const timer = setTimeout(() => {
+        const p = txPending.get(id);
+        if (!p) return;
+        txPending.delete(id);
+        reject(new Error('文本转换超时（文本过大或过于复杂），已取消'));
+        disposeTxWorker();
+      }, 30000);
+      txPending.set(id, { resolve, reject, timer });
+      try {
+        w.postMessage({ type: 'transform-text', id, op, text });
+      } catch (e) {
+        txPending.delete(id);
+        clearTimeout(timer);
+        reject(e);
+      }
+    });
+  }
+
+  function transformSync(text, op) {
+    const C = window.__ICY_CORE__;
+    if (!C) throw new Error('解析核心未加载，请重新打开窗口');
+    if (op === 'format' || op === 'compact') {
+      let value;
+      try {
+        value = JSON.parse(text);
+      } catch (e) {
+        throw new Error('JSON 格式错误：' + ((e && e.message) || e));
+      }
+      return C.transformValue(value, op);
+    }
+    return C.transformRawText(text, op);
+  }
+
+  function setTransformBusy(b) {
+    transforming = b;
+    const disabled = b || busy;
+    goBtn.disabled = disabled;
+    urlBtn.disabled = disabled;
+    fileBtn.disabled = disabled;
+    if (clearBtn) clearBtn.disabled = disabled;
+    if (copyBtn) copyBtn.disabled = disabled;
+    for (const btn of toolBtns) btn.disabled = disabled;
+    if (b) input.readOnly = true;
+    else if (!busy) input.readOnly = pendingText != null;
+  }
+
+  function applyTransformed(text, note) {
+    if (text.length > LARGE_TEXT_LIMIT) {
+      const pv = acceptLargeText(text, '转换');
+      setInfo(note + '；结果较大，输入框仅只读预览前 ' + fmtSize(pv.shown) +
+        '（完整内容保存在内存中）；点击「查看 JSON」或按 Ctrl/⌘ + Enter 解析完整内容。');
+    } else {
+      resetInputState();
+      input.value = text;
+      input.scrollTop = 0;
+      input.scrollLeft = 0;
+      try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
+      setInfo(note);
+    }
+    try { input.focus(); } catch (e) { /* 忽略 */ }
+  }
+
+  async function runTransform(op) {
+    const info = TX_OPS[op];
+    if (!info || transforming || busy) return;
+    const raw = pendingText != null ? pendingText : input.value;
+    if (!raw.trim()) {
+      setMsg('内容为空：请先粘贴 JSON 文本、选择文件或加载 URL。');
+      input.focus();
+      return;
+    }
+    const inBytes = byteSize(raw);
+    if (inBytes > TX_MAX_BYTES) {
+      setMsg('文本 ' + fmtSize(inBytes) + '，为免卡顿不支持文本转换（上限 5 MB）');
+      return;
+    }
+    setTransformBusy(true);
+    setInfo('正在' + info.label + '…');
+    const t0 = performance.now();
+    try {
+      let result = null;
+      let ms = 0;
+      if (inBytes <= TX_SYNC_MAX_BYTES) {
+        // 小文本让出一帧，确保"正在…"提示与按钮禁用状态先渲染；同步转换本身只有几毫秒
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        result = transformSync(raw, op);
+        ms = performance.now() - t0;
+      } else {
+        let workerErr = null;
+        try {
+          const r = await transformInWorker(raw, op);
+          result = r.text;
+          ms = r.ms;
+        } catch (e) {
+          workerErr = e;
+        }
+        if (result == null) {
+          if (inBytes > TX_MAIN_MAX_BYTES) {
+            const wm = (workerErr && workerErr.message) || '';
+            throw new Error(wm === 'WORKER_UNAVAILABLE'
+              ? '当前环境未启用 Worker，超过 1 MB 的文本不支持文本转换'
+              : (wm || '文本转换失败'));
+          }
+          // Worker 不可用或出错：1 MB 以内退回主线程，避免功能不可用
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          result = transformSync(raw, op);
+          ms = performance.now() - t0;
+        }
+      }
+      if (typeof result !== 'string') throw new Error(info.label + '失败：未返回结果');
+      const outBytes = byteSize(result);
+      const note = info.label + '完成：' + fmtSize(inBytes) + ' → ' + fmtSize(outBytes) +
+        ' · 用时 ' + Math.max(0, Math.round(ms)) + ' ms';
+      applyTransformed(result, note);
+    } catch (e) {
+      setMsg(String((e && e.message) || e));
+    } finally {
+      setTransformBusy(false);
+    }
+  }
 
   const setBusy = (b, label) => {
     busy = b;
-    goBtn.disabled = b;
-    urlBtn.disabled = b;
-    fileBtn.disabled = b;
-    if (clearBtn) clearBtn.disabled = b;
-    goBtn.textContent = b ? (label || '处理中…') : '查看 JSON';
+    const disabled = b || transforming;
+    goBtn.disabled = disabled;
+    urlBtn.disabled = disabled;
+    fileBtn.disabled = disabled;
+    if (clearBtn) clearBtn.disabled = disabled;
+    if (copyBtn) copyBtn.disabled = disabled;
+    for (const btn of toolBtns) btn.disabled = disabled;
+    goBtn.textContent = b ? (label || '处理中…')
+      : (pendingText != null ? '查看 JSON（' + fmtSize(pendingText.length) + '）' : '查看 JSON');
   };
 
+  // ---- 入口页一键复制：把当前全文写入剪贴板（只读预览态取内存中的完整原文，而非截断预览）----
+  let copying = false;
+  let copyFlashTimer = 0;
+  function resetCopyFlash() {
+    if (copyFlashTimer) { clearTimeout(copyFlashTimer); copyFlashTimer = 0; }
+    if (copyBtn && !copying) copyBtn.textContent = '复制';
+  }
+  function flashCopied() {
+    if (!copyBtn) return;
+    if (copyFlashTimer) clearTimeout(copyFlashTimer);
+    copyBtn.textContent = '已复制';
+    copyFlashTimer = setTimeout(() => {
+      copyFlashTimer = 0;
+      if (copyBtn) copyBtn.textContent = '复制';
+    }, 1400);
+  }
+  // 非安全上下文（如 http 站点）没有 navigator.clipboard，退回临时 textarea + execCommand
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    let ok = false;
+    try {
+      ta.focus();
+      ta.select();
+      ok = document.execCommand('copy');
+    } finally {
+      document.body.removeChild(ta);
+    }
+    if (!ok) throw new Error('浏览器未允许写入剪贴板');
+  }
+  async function copyCurrentText() {
+    if (copying || busy || transforming) return;
+    const full = pendingText != null;
+    const raw = full ? pendingText : input.value;
+    if (!raw || !raw.trim()) {
+      setMsg('内容为空：没有可复制的 JSON 文本。');
+      input.focus();
+      return;
+    }
+    copying = true;
+    if (copyBtn) copyBtn.disabled = true;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(raw);
+        } catch (e) {
+          fallbackCopy(raw);
+        }
+      } else {
+        fallbackCopy(raw);
+      }
+      setInfo('已复制 ' + fmtSize(raw.length) + (full ? ' 完整内容（非预览）' : '') + ' 到剪贴板。');
+      flashCopied();
+    } catch (e) {
+      setMsg('复制失败：' + ((e && e.message) || e) + '（也可在输入框内按 Ctrl/⌘ + A 全选后手动复制）');
+    } finally {
+      copying = false;
+      if (copyBtn) copyBtn.disabled = busy || transforming;
+    }
+  }
+
   function clearAll() {
-    if (busy) return;
+    if (busy || transforming) return;
+    resetCopyFlash();
     resetInputState();
     input.value = '';
     input.focus();
+  }
+
+  // ---- 查看器「返回输入」：恢复入口页 DOM 与输入状态 ----
+  // 查看器挂载时会清空 body（入口页节点被移出文档但仍在内存中，事件监听与引用都保留），
+  // 返回时把这些节点按原顺序挂回 body，并把查看器里的当前全文写回输入框（大文本仍走只读预览）。
+  let savedNodes = null;
+  function captureEntryDom() {
+    if (!savedNodes) savedNodes = Array.from(document.body.childNodes);
+  }
+  function restoreEntryDom() {
+    if (!savedNodes) return;
+    const nodes = savedNodes;
+    savedNodes = null;
+    for (const n of nodes) document.body.appendChild(n);
+  }
+  function onViewerBack(viewedText) {
+    disposeTxWorker();
+    restoreEntryDom();
+    busy = false;
+    transforming = false;
+    goBtn.disabled = false;
+    urlBtn.disabled = false;
+    fileBtn.disabled = false;
+    if (clearBtn) clearBtn.disabled = false;
+    if (copyBtn) copyBtn.disabled = false;
+    resetCopyFlash();
+    for (const btn of toolBtns) btn.disabled = false;
+    const raw = String(viewedText == null ? '' : viewedText).replace(/^\uFEFF/, '');
+    if (raw.length > LARGE_TEXT_LIMIT) {
+      pendingText = raw;
+      const pv = buildPreview(raw);
+      input.readOnly = true;
+      input.classList.add('sa-preview');
+      input.value = pv.value;
+      try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
+      input.scrollTop = 0;
+      input.scrollLeft = 0;
+      goBtn.textContent = '查看 JSON（' + fmtSize(raw.length) + '）';
+      setInfo('已返回输入页：完整文本 ' + fmtSize(raw.length) + ' 保存在内存中，输入框仅只读预览前 ' +
+        fmtSize(pv.shown) + '；可继续格式化 / 压缩 / 复制，或再次点「查看 JSON」。');
+    } else {
+      resetInputState();
+      input.value = raw;
+      input.scrollTop = 0;
+      input.scrollLeft = 0;
+      try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
+      setMsg('');
+    }
+    try { input.focus(); } catch (e) { /* 忽略 */ }
   }
 
   // 中小文本先在入口页校验语法，格式错误时留在输入页可直接修改（避免挂载后原始文本页只读）；
@@ -103,18 +440,35 @@
   function mountText(raw, label) {
     const text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '');
     if (!text.trim()) { setMsg('内容为空：请粘贴 JSON 文本、选择文件或加载 URL。'); return false; }
+    const V = window.__ICY_VIEWER__;
     if (text.length <= PRE_VALIDATE_MAX) {
       try {
         JSON.parse(text);
       } catch (e) {
-        setMsg('JSON 格式错误：' + ((e && e.message) || e));
+        const errMsg = (e && e.message) || e;
+        // 粘贴的是被转义的 JSON（如 {\"a\":1} 或 "{\"a\":1}"）时，自动去转义并校验；
+        // 只有去转义后确实是合法 JSON 才自动挂载，普通语法错误仍留在入口页方便修改。
+        const C = window.__ICY_CORE__;
+        if (C && C.transformRawText && text.indexOf('\\') !== -1) {
+          try {
+            const fixed = C.transformRawText(text, 'unescape');
+            JSON.parse(fixed);
+            if (!V || !V.mount) { setMsg('查看器脚本未加载成功，请重新打开窗口。'); return false; }
+            disposeTxWorker();
+            captureEntryDom();
+            V.mount(fixed, label || '独立窗口', { standalone: true, workerUrl, autoUnescaped: true, onBack: onViewerBack });
+            return true;
+          } catch (e2) { /* 不是可还原的转义 JSON，按原错误提示 */ }
+        }
+        setMsg('JSON 格式错误：' + errMsg);
         return false;
       }
     }
-    const V = window.__ICY_VIEWER__;
     if (!V || !V.mount) { setMsg('查看器脚本未加载成功，请重新打开窗口。'); return false; }
     try {
-      V.mount(text, label || '独立窗口', { standalone: true });
+      disposeTxWorker();
+      captureEntryDom();
+      V.mount(text, label || '独立窗口', { standalone: true, workerUrl, onBack: onViewerBack });
       return true;
     } catch (e) {
       setMsg('打开失败：' + ((e && e.message) || e));
@@ -123,14 +477,14 @@
   }
 
   function viewFromTextarea() {
-    if (busy) return;
+    if (busy || transforming) return;
     setMsg('');
     const raw = pendingText != null ? pendingText : input.value;
     if (mountText(raw, '粘贴的 JSON')) pendingText = null;
   }
 
   function readFile(file) {
-    if (!file || busy) return;
+    if (!file || busy || transforming) return;
     clearPending();
     setMsg('');
     setBusy(true, '读取文件…');
@@ -147,7 +501,7 @@
   }
 
   function loadUrl() {
-    if (busy) return;
+    if (busy || transforming) return;
     const raw = urlInput.value.trim();
     if (!raw) { setMsg('请输入 JSON URL。'); urlInput.focus(); return; }
     let u;
@@ -185,7 +539,12 @@
 
   goBtn.addEventListener('click', viewFromTextarea);
   if (clearBtn) clearBtn.addEventListener('click', clearAll);
-  fileBtn.addEventListener('click', () => { if (!busy) fileInput.click(); });
+  if (copyBtn) copyBtn.addEventListener('click', copyCurrentText);
+  for (const [id, op] of TOOL_BINDINGS) {
+    const btn = byId(id);
+    if (btn) btn.addEventListener('click', () => { runTransform(op); });
+  }
+  fileBtn.addEventListener('click', () => { if (!busy && !transforming) fileInput.click(); });
   fileInput.addEventListener('change', () => {
     const f = fileInput.files && fileInput.files[0];
     if (f) readFile(f);
@@ -201,7 +560,7 @@
 
   // 大段粘贴不整段写入 textarea：完整文本存内存，输入框只读展示开头一小段预览；小文本沿用浏览器默认粘贴
   input.addEventListener('paste', (e) => {
-    if (busy) return;
+    if (busy || transforming) return;
     const cd = e.clipboardData;
     if (!cd) return;
     let text = '';
@@ -264,7 +623,7 @@
     if (!active()) return;
     dragDepth = 0;
     card.classList.remove('dragover');
-    if (busy) return;
+    if (busy || transforming) return;
     const dt = e.dataTransfer;
     if (!dt) return;
     const f = dt.files && dt.files[0];

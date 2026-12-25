@@ -74,6 +74,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'icy-inject') {
     const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
     if (tabId < 0) { sendResponse({ ok: false, error: '拿不到标签页 ID' }); return; }
+    // 优先按消息来源的具体文档注入：从新标签页（chrome://newtab）打开链接时，
+    // 目标页可能先在后台预渲染/预加载，此时按 tabId 注入会命中仍停在 chrome://newtab 的旧文档，
+    // 被 Chrome 拒绝（Cannot access a chrome:// URL）；带上 documentId 则始终注入到发消息的 JSON 文档。
+    const documentId = sender && typeof sender.documentId === 'string' && sender.documentId ? sender.documentId : '';
     // 统一用回调 + lastError 包装成 Promise，不依赖旧版 Chrome 的 Promise 支持
     const callApi = (fn) => new Promise((resolve, reject) => {
       try {
@@ -84,15 +88,35 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
       } catch (e) { reject(e); }
     });
+    const insertCss = (target) => callApi((cb) => chrome.scripting.insertCSS(
+      { target, files: ['content/viewer.css'] }, cb));
+    const injectScripts = async (target) => {
+      // 分两次注入，确保 core.js 一定先于 viewer.js 执行
+      await callApi((cb) => chrome.scripting.executeScript(
+        { target, files: ['src/core.js'] }, cb));
+      await callApi((cb) => chrome.scripting.executeScript(
+        { target, files: ['content/viewer.js'] }, cb));
+    };
     (async () => {
       try {
-        await callApi((cb) => chrome.scripting.insertCSS(
-          { target: { tabId }, files: ['content/viewer.css'] }, cb));
-        // 分两次注入，确保 core.js 一定先于 viewer.js 执行
-        await callApi((cb) => chrome.scripting.executeScript(
-          { target: { tabId }, files: ['src/core.js'] }, cb));
-        await callApi((cb) => chrome.scripting.executeScript(
-          { target: { tabId }, files: ['content/viewer.js'] }, cb));
+        let cssDone = false;
+        if (documentId) {
+          const docTarget = { tabId, documentIds: [documentId] };
+          try {
+            await insertCss(docTarget);
+            cssDone = true;
+            await injectScripts(docTarget);
+            sendResponse({ ok: true });
+            return;
+          } catch (e) {
+            const m = String((e && e.message) || e);
+            // 旧版 Chrome 不支持 documentIds（或文档 id 已失效）时，退回按 tabId 注入
+            if (!/document|Invalid|Unexpected/i.test(m)) throw e;
+          }
+        }
+        const tabTarget = { tabId };
+        if (!cssDone) await insertCss(tabTarget);
+        await injectScripts(tabTarget);
         sendResponse({ ok: true });
       } catch (e) {
         sendResponse({ ok: false, error: String((e && e.message) || e) });
@@ -134,6 +158,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       try { text = CORE.stringifyNode(doc.refs[msg.line]); } catch (e) { text = null; }
     }
     sendResponse({ type: 'subtree-result', id: msg.id, text });
+    return;
+  }
+
+  if (msg.type === 'icy-transform') {
+    try {
+      if (!CORE) throw new Error('core.js 加载失败 ' + coreLoadError);
+      let text;
+      if (msg.op === 'format' || msg.op === 'compact') {
+        const doc = docCache.get(tabId);
+        if (!doc) throw new Error('后台缓存已失效，请重新打开页面');
+        text = CORE.transformValue(doc.root, msg.op);
+      } else {
+        text = CORE.transformRawText(msg.text == null ? '' : msg.text, msg.op);
+      }
+      sendResponse({ type: 'transform-result', id: msg.id, ok: true, text });
+    } catch (e) {
+      sendResponse({
+        type: 'transform-result', id: msg.id, ok: false,
+        message: String((e && e.message) || e),
+      });
+    }
     return;
   }
 

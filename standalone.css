@@ -116,11 +116,12 @@ body {
 .sa-foot {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-top: 12px;
 }
 .sa-msg {
-  flex: 1 1 auto;
+  flex: 1 1 200px;
   min-width: 0;
   min-height: 18px;
   color: #d64545;
@@ -129,6 +130,22 @@ body {
   word-break: break-word;
 }
 .sa-msg.sa-info { color: #4a63d8; }
+
+/* 右侧操作区：文本工具（格式化 / 压缩 / 去转义 / Unicode转中文）+ 清空 + 查看 JSON */
+.sa-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 0 1 auto;
+  margin-left: auto;
+}
+.sa-tx-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
 .sa-btn {
   flex: 0 0 auto;
@@ -144,6 +161,7 @@ body {
 }
 .sa-btn:hover:not(:disabled) { border-color: #577cff; color: #577cff; }
 .sa-btn:disabled { opacity: 0.55; cursor: default; }
+.sa-btn.sa-tool { padding: 0 10px; }
 .sa-btn.sa-primary {
   background: #577cff;
   border-color: #577cff;
@@ -160,10 +178,14 @@ body {
   line-height: 1.6;
 }
 
-/* 窗口很窄时底部按钮区独占一行，避免提示文案把按钮挤换行 */
-@media (max-width: 480px) {
-  .sa-foot { flex-wrap: wrap; gap: 8px; }
+/* 窗口很窄时：提示独占一行，文本工具排一行，清空与查看 JSON 排一行 */
+@media (max-width: 640px) {
+  .sa-foot { gap: 8px; }
   .sa-msg { flex: 1 1 100%; }
+  .sa-actions { flex: 1 1 100%; flex-wrap: wrap; gap: 8px; margin-left: 0; }
+  .sa-tx-tools { flex: 1 1 100%; flex-wrap: wrap; gap: 6px; }
+  .sa-tx-tools .sa-btn { flex: 1 1 auto; padding: 0 8px; }
+  #sa-copy,
   #sa-clear { flex: 0 0 auto; }
   #sa-go { flex: 1 1 auto; }
 }
