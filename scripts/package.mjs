@@ -15,11 +15,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 
 // 运行时必需、但未被 manifest 直接列举的文件（由 background / standalone 使用）
+// 入口页逻辑在 src/entry.js，随 src/ 目录一并打入
 const EXTRA_FILES = [
   'background.js',
   'standalone.html',
   'standalone.css',
-  'standalone.js',
   'web/web.css',   // 独立窗口与网页版共用的入口页响应式布局
 ];
 const INCLUDE_DIRS = [

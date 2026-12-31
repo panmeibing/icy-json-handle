@@ -17,14 +17,13 @@
   const INDENT_W = 20;   // 每层缩进宽度（与 viewer.css 的 .icy-g 保持一致）
   const K_KV = 0, K_OPEN_OBJ = 1, K_OPEN_ARR = 2, K_CLOSE = 3, K_EMPTY = 4;
 
-  // 文本工具阈值：Worker/后台通道最多处理 5 MB 原文（按 UTF-8 字节数）；主线程兜底收紧到 1 MB；
-  // 结果预览只渲染前 64 KB，完整结果走复制 / 下载，避免把十几 MB 文本放进 DOM。
-  const TX_MAX_BYTES = 5 * 1024 * 1024;
-  const TX_MAIN_MAX_BYTES = 1 * 1024 * 1024;
-  const TX_PREVIEW_CHARS = 64 * 1024;
-  // 面板值文本框只直接展示前 64 KB：实测把 2 MB 文本塞进 <textarea> 排版要 ~1 秒，
-  // 点击根节点/大数组节点会像卡死一样（与面板按钮无关）；超出部分给预览并保留「复制值」。
-  const PANEL_VALUE_PREVIEW = 64 * 1024;
+  // 大文本 / 文本工具阈值统一取自 core.js（与入口页共用同一份定义）
+  const LIMITS = window.__ICY_CORE__ && window.__ICY_CORE__.LIMITS;
+  if (!LIMITS) throw new Error('[Icy JSON] src/core.js 需先于 content/viewer.js 加载');
+  const TX_MAX_BYTES = LIMITS.TX_MAX_BYTES;
+  const TX_MAIN_MAX_BYTES = LIMITS.TX_MAIN_MAX_BYTES;
+  const TX_PREVIEW_CHARS = LIMITS.TX_PREVIEW_CHARS;
+  const PANEL_VALUE_PREVIEW = LIMITS.PANEL_VALUE_PREVIEW;
   const TX_OPS = {
     format: { label: '格式化', file: 'pretty' },
     compact: { label: '压缩', file: 'compact' },

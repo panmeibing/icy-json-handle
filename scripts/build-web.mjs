@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // build-web.mjs — 生成可直接部署到 Nginx 等静态服务器的网页版目录（零依赖，跨平台）。
 // 用法：node scripts/build-web.mjs
-// 输出：dist/web/（index.html + web.js + 复用扩展的 viewer / core / worker / 样式与图标）
+// 输出：dist/web/（index.html + web.css + 复用扩展的 entry / viewer / core / worker / 样式与图标）
 //
 // 网页版不复制一套查看器代码：直接复用 content/viewer.js、content/viewer.css、src/core.js、
-// src/worker.js 与 standalone.css；只有入口页 web/index.html 与 web/web.js 是网页专用外壳。
+// src/worker.js、src/entry.js 与 standalone.css；网页专用外壳只有 web/index.html 与 web/web.css。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,13 +16,13 @@ const OUT = path.join(ROOT, 'dist', 'web');
 // [源文件, 产物相对路径, 是否把 ../ 改写为 ./]
 const FILES = [
   ['web/index.html', 'index.html', true],
-  ['web/web.js', 'web.js', false],
   ['web/web.css', 'web.css', false],
   ['standalone.css', 'standalone.css', false],
   ['content/viewer.css', 'content/viewer.css', false],
   ['content/viewer.js', 'content/viewer.js', false],
   ['src/core.js', 'src/core.js', false],
   ['src/worker.js', 'src/worker.js', false],
+  ['src/entry.js', 'src/entry.js', false],
   ['icons/icon16.png', 'icons/icon16.png', false],
   ['icons/icon32.png', 'icons/icon32.png', false],
   ['icons/icon48.png', 'icons/icon48.png', false],
@@ -67,11 +67,11 @@ for (const ref of refs) {
   const clean = ref.split(/[?#]/)[0];
   if (!fs.existsSync(path.join(OUT, clean))) fail('index.html 引用了不存在的资源：' + ref);
 }
-for (const need of ['index.html', 'web.js', 'web.css', 'standalone.css', 'content/viewer.css', 'content/viewer.js', 'src/core.js', 'src/worker.js', 'icons/icon48.png']) {
+for (const need of ['index.html', 'web.css', 'standalone.css', 'content/viewer.css', 'content/viewer.js', 'src/core.js', 'src/worker.js', 'src/entry.js', 'icons/icon48.png']) {
   if (!fs.existsSync(path.join(OUT, need))) fail('缺少产物文件：' + need);
 }
-if (/\bchrome\./.test(fs.readFileSync(path.join(OUT, 'web.js'), 'utf8'))) {
-  fail('web.js 不应依赖 chrome.* API');
+if (/\bchrome\./.test(fs.readFileSync(path.join(OUT, 'src/entry.js'), 'utf8'))) {
+  fail('入口脚本 src/entry.js 不应依赖 chrome.* API');
 }
 
 const count = FILES.length;

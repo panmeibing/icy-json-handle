@@ -5,8 +5,8 @@
 
 ## 网页版（无需安装扩展）
 
-直接复用扩展的查看器内核（`content/viewer.js`、`content/viewer.css`、`src/core.js`、`src/worker.js`、`standalone.css`），
-只新增了网页入口页 `web/index.html` 与 `web/web.js`，可部署到任何静态服务器（Nginx / GitHub Pages / 对象存储）。
+直接复用扩展的查看器内核（`content/viewer.js`、`content/viewer.css`、`src/core.js`、`src/worker.js`、`src/entry.js`、`standalone.css`），
+网页专用外壳只有 `web/index.html` 与 `web/web.css`（入口逻辑 `src/entry.js` 与扩展独立窗口共用同一份），可部署到任何静态服务器（Nginx / GitHub Pages / 对象存储）。
 
 ```bash
 node scripts/build-web.mjs        # 生成 dist/web/（12 个文件，约 160KB）
@@ -180,13 +180,14 @@ cd test && npx serve .
 manifest.json        MV3 配置（仅静态注入 content.js；scripting 权限用于按需注入；action 图标打开独立窗口）
 background.js        MV3 service worker：打开独立窗口 + 按需注入查看器 + 解析通道 2 + 子树复制 / 文本转换缓存（按标签页隔离）
 standalone.html      独立窗口入口页（粘贴 / 文件 / 拖拽 / URL；引入 viewer.css，渲染后由 viewer 接管页面，体验与页内接管一致）
-standalone.js/.css   独立窗口入口页的脚本与样式（仅扩展页面生效；响应式布局复用 web/web.css，查看器样式复用 content/viewer.css）
+standalone.css       独立窗口入口页基础样式（仅扩展页面生效；响应式布局复用 web/web.css，查看器样式复用 content/viewer.css）
 content/content.js   JSON 页面探测 + 防闪烁 + 向后台申请注入 viewer
 content/viewer.js    行模型 + 虚拟滚动渲染器 + 搜索/折叠/复制 + 解析通道调度（仅 JSON 页面加载）
 content/worker-host.html  扩展源 Worker 桥接页（隐藏 iframe 内创建 Worker，绕开页面 CSP 对 Worker 的拦截）
 content/worker-host.js    桥接页脚本：在扩展源加载 src/worker.js，并与页面里的 viewer 转发消息
 content/viewer.css   全部样式（全部选择器以 #icy-root 前缀隔离，含暗色模式）
-src/core.js          解析核心与文本转换（格式化 / 压缩 / 去转义 / Unicode转中文；Worker / background / 主线程三环境共用）
+src/core.js          解析核心与文本转换（格式化 / 压缩 / 去转义 / Unicode转中文；Worker / background / 主线程三环境共用；LIMITS 为入口页与查看器共用阈值）
+src/entry.js         入口页共享逻辑（扩展独立窗口与网页版共用；粘贴 / 文件 / 拖拽 / URL / 文本工具 / 复制 / 返回输入页）
 src/worker.js        Worker 入口（解析、取值、修改、文本转换；独立窗口同源加载，JSON 页内经 worker-host 桥接）
 icons/               16/32/48/128 图标（icon.svg 为矢量源文件）
 test/                大样本测试数据
@@ -194,5 +195,5 @@ PRIVACY.md           隐私政策（中英双语）
 docs/                GitHub Pages：产品页与隐私政策（index.html / privacy.html）+ 上架准备说明（release.md）
 store/               上架资料：listing.md、商店截图、小/大宣传图（440×280、1400×560）、商店图标、演示数据
 scripts/             发布工具：package.mjs 打包、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
-web/                 网页版入口源码：index.html + web.js + web.css（web.css 响应式布局与独立窗口共用；构建时复制扩展运行时到 dist/web）
+web/                 网页版入口源码：index.html + web.css（响应式布局与独立窗口共用；构建时复制扩展运行时与共享入口 src/entry.js 到 dist/web）
 ```

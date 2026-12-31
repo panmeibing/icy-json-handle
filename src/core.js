@@ -16,6 +16,25 @@
   const MAX_VALUE_CHARS = 2 * 1024 * 1024;
   const TRUNCATE_SUFFIX = '\n…（超过 2MB，已截断）';
 
+  // 入口页与查看器共用的大文本 / 文本工具阈值（单一来源，避免两处硬编码漂移）
+  const LIMITS = {
+    // 入口页：超过 256 KB 的粘贴 / 拖入文本完整存内存，输入框只读预览前 64 KB
+    // （实测 <textarea> 写入 + 排版：64KB 约 6~22ms；256KB 达 16~103ms）
+    LARGE_TEXT_CHARS: 256 * 1024,
+    PREVIEW_LIMIT: 64 * 1024,
+    // 文本工具：Worker/后台通道最多处理 5 MB 原文（按 UTF-8 字节数）；主线程兜底收紧到 1 MB；
+    // 入口页 256 KB 以内同步转换（解析 + 序列化仅几毫秒），不额外付 Worker 启动开销
+    TX_MAX_BYTES: 5 * 1024 * 1024,
+    TX_MAIN_MAX_BYTES: 1 * 1024 * 1024,
+    TX_SYNC_MAX_BYTES: 256 * 1024,
+    // 查看器：文本工具结果弹层只预览前 64 KB；面板值文本框只直接展示前 64 KB
+    // （实测把 2 MB 文本塞进 <textarea> 排版要 ~1 秒，点击根节点/大数组会像卡死；超出走预览 + 「复制值」）
+    TX_PREVIEW_CHARS: 64 * 1024,
+    PANEL_VALUE_PREVIEW: 64 * 1024,
+    // 入口页挂载前 JSON.parse 预校验上限；更大的文本直接交给 Worker，避免重复解析
+    PRE_VALIDATE_MAX: 2 * 1024 * 1024,
+  };
+
   function isPlainObj(v) {
     return v !== null && typeof v === 'object' && !Array.isArray(v);
   }
@@ -301,7 +320,7 @@
 
   global.__ICY_CORE__ = {
     K_KV, K_OPEN_OBJ, K_OPEN_ARR, K_CLOSE, K_EMPTY,
-    MAX_VALUE_CHARS, TRUNCATE_SUFFIX,
+    MAX_VALUE_CHARS, TRUNCATE_SUFFIX, LIMITS,
     flatten, stringifyNode, isTruncated, parseEditedText, replaceAt,
     unicodeToCnText, unescapeText, transformValue, transformRawText,
   };

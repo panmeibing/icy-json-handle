@@ -1,8 +1,30 @@
-// standalone.js — 独立窗口入口页逻辑（扩展页面内运行，不注入任何网页）。
+// src/entry.js — 入口页共享逻辑（扩展独立窗口 standalone.html 与网页版 web/index.html 共用同一份实现）。
+// 两边的差异只有文案与查看器的 web 模式标记，由 <body data-entry-mode="web"> 决定（缺省为独立窗口）。
 // 读取 JSON（粘贴 / 文件 / 拖拽 / URL）后交给 content/viewer.js 的 mount 渲染；
 // 渲染后整个页面由 viewer 接管（buildDom 会清空 body）。
 (() => {
   'use strict';
+
+  const CORE = window.__ICY_CORE__;
+  const LIMITS = CORE && CORE.LIMITS;
+  if (!LIMITS) throw new Error('[Icy JSON] src/core.js 需先于 src/entry.js 加载');
+
+  const WEB = document.body.getAttribute('data-entry-mode') === 'web';
+  const MODE = WEB
+    ? {
+      label: '网页版',
+      coreMissingMsg: '解析核心未加载，请刷新页面重试',
+      viewerMissingMsg: '查看器脚本未加载成功，请刷新页面重试。',
+      urlFailHint: (m) => /^HTTP \d+/.test(m)
+        ? ''
+        : '（请确认地址可访问；跨域地址需要目标服务器允许 CORS，可先下载 JSON 文件再拖入）',
+    }
+    : {
+      label: '独立窗口',
+      coreMissingMsg: '解析核心未加载，请重新打开窗口',
+      viewerMissingMsg: '查看器脚本未加载成功，请重新打开窗口。',
+      urlFailHint: (m) => /^HTTP \d+/.test(m) ? '' : '（请确认地址可访问，并检查网络连接）',
+    };
 
   const byId = (id) => document.getElementById(id);
   const card = byId('sa-card');
@@ -30,7 +52,8 @@
     unicode: { label: 'Unicode转中文' },
   };
 
-  // Worker 与 core.js 始终同目录：从 core.js 的 <script src> 推导 worker.js 的绝对地址
+  // Worker 与 core.js 始终同目录：从 core.js 的 <script src> 推导 worker.js 的绝对地址，
+  // 这样独立窗口（根目录）、源码目录（web/ 下 ../src/）与打包产物（dist/web/ 下 ./src/）都能定位。
   function resolveWorkerUrl() {
     const scripts = document.querySelectorAll('script[src]');
     for (let i = 0; i < scripts.length; i++) {
@@ -45,19 +68,14 @@
 
   let busy = false;
   let transforming = false;
-  // 文本工具阈值与查看器一致：Worker 最多处理 5 MB 原文；主线程兜底 1 MB；
-  // 256 KB 以内同步转换（实测解析 + 序列化仅几毫秒），不额外付 Worker 启动开销。
-  const TX_MAX_BYTES = 5 * 1024 * 1024;
-  const TX_MAIN_MAX_BYTES = 1 * 1024 * 1024;
-  const TX_SYNC_MAX_BYTES = 256 * 1024;
 
-  // 超大文本不能整段放进 <textarea>：浏览器对几 MB 的文本做排版、滚动和光标定位会明显卡顿
-  // （文件与 URL 本来就不经过输入框，所以它们一直流畅）。超过阈值的粘贴 / 拖入文本完整保存在内存里，
-  // 输入框只读展示开头一小段预览 + 末尾提示，点击「查看 JSON」时再把这整段文本交给 Worker。
-  const LARGE_TEXT_LIMIT = 256 * 1024;
-  // 预览长度取 64 KB：无头 Chrome 实测写入 + 排版约 6ms（单行）/ 22ms（多行），
-  // 100 KB 多行约 35ms，256 KB 达 16~103ms；64 KB 肉眼无感，同时足够辨认内容。
-  const PREVIEW_LIMIT = 64 * 1024;
+  // 阈值统一由 core.js 的 LIMITS 提供（入口页与查看器同源）
+  const TX_MAX_BYTES = LIMITS.TX_MAX_BYTES;
+  const TX_MAIN_MAX_BYTES = LIMITS.TX_MAIN_MAX_BYTES;
+  const TX_SYNC_MAX_BYTES = LIMITS.TX_SYNC_MAX_BYTES;
+  const LARGE_TEXT_LIMIT = LIMITS.LARGE_TEXT_CHARS;
+  const PREVIEW_LIMIT = LIMITS.PREVIEW_LIMIT;
+  const PRE_VALIDATE_MAX = LIMITS.PRE_VALIDATE_MAX;
   let pendingText = null;
 
   const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB'
@@ -197,8 +215,7 @@
   }
 
   function transformSync(text, op) {
-    const C = window.__ICY_CORE__;
-    if (!C) throw new Error('解析核心未加载，请重新打开窗口');
+    if (!CORE) throw new Error(MODE.coreMissingMsg);
     if (op === 'format' || op === 'compact') {
       let value;
       try {
@@ -206,9 +223,9 @@
       } catch (e) {
         throw new Error('JSON 格式错误：' + ((e && e.message) || e));
       }
-      return C.transformValue(value, op);
+      return CORE.transformValue(value, op);
     }
-    return C.transformRawText(text, op);
+    return CORE.transformRawText(text, op);
   }
 
   function setTransformBusy(b) {
@@ -435,12 +452,20 @@
 
   // 中小文本先在入口页校验语法，格式错误时留在输入页可直接修改（避免挂载后原始文本页只读）；
   // 大文本不重复解析，直接交给 Worker（解析失败会在 viewer 的原始文本页提示）。
-  const PRE_VALIDATE_MAX = 2 * 1024 * 1024;
+  function mountViewer(text, label, opts) {
+    const V = window.__ICY_VIEWER__;
+    if (!V || !V.mount) { setMsg(MODE.viewerMissingMsg); return false; }
+    disposeTxWorker();
+    captureEntryDom();
+    V.mount(text, label || MODE.label, Object.assign({
+      standalone: true, web: WEB, workerUrl, onBack: onViewerBack,
+    }, opts || {}));
+    return true;
+  }
 
   function mountText(raw, label) {
     const text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '');
     if (!text.trim()) { setMsg('内容为空：请粘贴 JSON 文本、选择文件或加载 URL。'); return false; }
-    const V = window.__ICY_VIEWER__;
     if (text.length <= PRE_VALIDATE_MAX) {
       try {
         JSON.parse(text);
@@ -448,28 +473,27 @@
         const errMsg = (e && e.message) || e;
         // 粘贴的是被转义的 JSON（如 {\"a\":1} 或 "{\"a\":1}"）时，自动去转义并校验；
         // 只有去转义后确实是合法 JSON 才自动挂载，普通语法错误仍留在入口页方便修改。
-        const C = window.__ICY_CORE__;
-        if (C && C.transformRawText && text.indexOf('\\') !== -1) {
+        if (CORE && CORE.transformRawText && text.indexOf('\\') !== -1) {
+          let fixed = null;
           try {
-            const fixed = C.transformRawText(text, 'unescape');
+            fixed = CORE.transformRawText(text, 'unescape');
             JSON.parse(fixed);
-            if (!V || !V.mount) { setMsg('查看器脚本未加载成功，请重新打开窗口。'); return false; }
-            disposeTxWorker();
-            captureEntryDom();
-            V.mount(fixed, label || '独立窗口', { standalone: true, workerUrl, autoUnescaped: true, onBack: onViewerBack });
-            return true;
-          } catch (e2) { /* 不是可还原的转义 JSON，按原错误提示 */ }
+          } catch (e2) { fixed = null; }
+          if (fixed != null) {
+            try {
+              return mountViewer(fixed, label, { autoUnescaped: true });
+            } catch (e3) {
+              setMsg('打开失败：' + ((e3 && e3.message) || e3));
+              return false;
+            }
+          }
         }
         setMsg('JSON 格式错误：' + errMsg);
         return false;
       }
     }
-    if (!V || !V.mount) { setMsg('查看器脚本未加载成功，请重新打开窗口。'); return false; }
     try {
-      disposeTxWorker();
-      captureEntryDom();
-      V.mount(text, label || '独立窗口', { standalone: true, workerUrl, onBack: onViewerBack });
-      return true;
+      return mountViewer(text, label);
     } catch (e) {
       setMsg('打开失败：' + ((e && e.message) || e));
       return false;
@@ -510,6 +534,10 @@
       setMsg('仅支持 http / https 链接；本地文件请用「选择文件」。');
       return;
     }
+    if (location.protocol === 'https:' && u.protocol === 'http:') {
+      setMsg('当前页面是 HTTPS，无法加载 HTTP 链接（浏览器混合内容限制）；请改用 HTTPS 地址。');
+      return;
+    }
     setMsg('');
     clearPending();
     setBusy(true, '加载 URL…');
@@ -533,7 +561,8 @@
       })
       .catch((e) => {
         setBusy(false);
-        setMsg('加载 URL 失败：' + ((e && e.message) || e));
+        const m = String((e && e.message) || e);
+        setMsg('加载 URL 失败：' + m + MODE.urlFailHint(m));
       });
   }
 
@@ -643,6 +672,6 @@
     }
   });
 
-  // 打开窗口后直接聚焦输入框，便于粘贴
+  // 打开窗口/页面后直接聚焦输入框，便于粘贴
   input.focus();
 })();
