@@ -77,6 +77,7 @@
   const PREVIEW_LIMIT = LIMITS.PREVIEW_LIMIT;
   const PRE_VALIDATE_MAX = LIMITS.PRE_VALIDATE_MAX;
   let pendingText = null;
+  let pendingPreview = '';   // 预览态输入框当前的只读预览文本（用于兜底恢复）
 
   const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB'
     : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
@@ -91,6 +92,7 @@
   };
   const resetInputState = () => {
     pendingText = null;
+    pendingPreview = '';
     input.readOnly = false;
     input.classList.remove('sa-preview');
     goBtn.textContent = '查看 JSON';
@@ -120,6 +122,7 @@
   const acceptLargeText = (text, source) => {
     pendingText = text;
     const pv = buildPreview(text);
+    pendingPreview = pv.value;
     input.readOnly = true;   // 预览不完整，禁止在预览里编辑；要重输请点「清空」
     input.classList.add('sa-preview');
     input.value = pv.value;
@@ -430,6 +433,7 @@
     if (raw.length > LARGE_TEXT_LIMIT) {
       pendingText = raw;
       const pv = buildPreview(raw);
+      pendingPreview = pv.value;
       input.readOnly = true;
       input.classList.add('sa-preview');
       input.value = pv.value;
@@ -613,8 +617,14 @@
   input.addEventListener('input', () => {
     if (input.value.length > LARGE_TEXT_LIMIT) { acceptLargeText(input.value, '粘贴'); return; }
     if (pendingText != null) {
-      // 只读预览态下仍收到 input（如自动填充 / 撤销）：丢弃截断预览对应的暂存文本，按当前可见内容处理
-      resetInputState();
+      // 预览态只读输入框仍收到 input（如自动填充 / 撤销 / 脚本赋值）：不能把截断预览当成完整内容，
+      // 保留内存中的 pendingText 并恢复只读预览，避免全文被静默丢弃；要重输请点「清空」或粘贴新文本
+      if (input.value !== pendingPreview) {
+        input.value = pendingPreview;
+        try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
+        input.scrollTop = 0;
+        input.scrollLeft = 0;
+      }
       return;
     }
     if (msgEl.textContent) setMsg('');
