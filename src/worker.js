@@ -1,6 +1,6 @@
-// worker.js — Worker 入口。核心逻辑在 core.js（需先于本文件执行）：
-// 由 viewer.js 以「core.js 文本 + 本文件文本」拼接成 Blob Worker 加载；
-// 若被直接以 chrome-extension:// 加载，则走 importScripts 兜底。
+// worker.js — Worker 入口。核心逻辑在 core.js（同目录，需先于本文件执行）：
+// 由独立窗口 / 网页版直接同源加载，或由扩展源隐藏 iframe（content/worker-host.html）加载，
+// 在文件开头通过 importScripts('core.js') 引入核心。
 'use strict';
 
 if (typeof __ICY_CORE__ === 'undefined' && typeof importScripts === 'function') {

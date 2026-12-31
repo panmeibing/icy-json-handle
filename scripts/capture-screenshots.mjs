@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// capture-screenshots.mjs — 用无头 Chrome 重新生成 Chrome Web Store 素材。
+// capture-screenshots.mjs — 用无头 Chrome 重新生成商店素材（Chrome Web Store / Microsoft Edge 应用商店）。
 // 用法：node scripts/capture-screenshots.mjs
 // 产出：
 //   store/screenshots/01-tree-panel.png ... 05-large-json.png   （1280×800）
 //   store/promo/small-440x280.png                                （440×280）
+//   store/promo/large-1400x560.png                               （1400×560，Edge 应用商店）
 //   store/icon-store-128.png                                     （128×128 满底不透明）
 //
 // 说明：截图里运行的是扩展真实代码（viewer.css / core.js / viewer.js / worker.js），
@@ -307,6 +308,16 @@ try {
     await settleReady('promo.html');
     const png = await screenshot();
     savePng(path.join(ROOT, 'store/promo/small-440x280.png'), png, 440, 280);
+  }
+
+  // 大宣传图 1400×560（Microsoft Edge 应用商店）
+  console.log('生成大宣传图（1400×560）…');
+  {
+    await setViewport(1400, 560);
+    await navigate(`${base}/scripts/promo-large.html`);
+    await settleReady('promo-large.html');
+    const png = await screenshot();
+    savePng(path.join(ROOT, 'store/promo/large-1400x560.png'), png, 1400, 560);
   }
 
   // 商店图标 128×128（满底不透明）

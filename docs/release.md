@@ -10,13 +10,28 @@
 | 隐私政策在线页（商店填写的 URL） | `docs/privacy.html`；开启 GitHub Pages（`main` 分支 `/docs` 目录）后为 `https://panmeibing.github.io/icy-json-handle/privacy.html` |
 | 商店文案 + 权限理由 + 隐私披露 + 测试说明 + 审核应对 | `store/listing.md`（可直接复制到开发者后台） |
 | 商店截图（5 张，1280×800） | `store/screenshots/01-tree-panel.png` … `05-large-json.png` |
-| 小宣传图（必填，440×280） | `store/promo/small-440x280.png` |
+| 小宣传图（Chrome / Edge 必填，440×280） | `store/promo/small-440x280.png` |
+| 大宣传图（Microsoft Edge 应用商店必填，1400×560） | `store/promo/large-1400x560.png` |
 | 商店图标（128×128，满底不透明） | `store/icon-store-128.png` |
 | 上传包 | `node scripts/package.mjs` → `dist/icy-json-handle-1.1.0.zip`（约 63 KB，仅运行时必需文件） |
 | GitHub Release 说明 | `docs/release-notes-1.1.0.md`（对应标签 `v1.1.0`） |
 | 重新生成素材 | `node scripts/capture-screenshots.mjs`（需要本机安装 Chrome / Edge；可用 `CHROME_PATH` 指定） |
 
 提交前按 `store/listing.md` 的「提交前检查清单」逐项完成即可（推送代码 → 开启 GitHub Pages → 打包 → 真实安装回归 → 新建商店项目 → 填文案/隐私/测试说明 → 提交审核）。
+
+## 打包 360 浏览器应用商店用的 CRX 文件
+
+360 应用商店（360 极速浏览器 / 360 安全浏览器）要求上传 `.crx` 安装包，可用脚本把同一份 ZIP 签名为标准 CRX3（零依赖，只需 Node.js）：
+
+```bash
+node scripts/package.mjs   # 生成 dist/icy-json-handle-<version>.zip
+node scripts/crx.mjs       # 生成 dist/icy-json-handle-<version>.crx
+```
+
+- 输出：`dist/icy-json-handle-<version>.crx`（内嵌同一个 ZIP 与 RSA-SHA256 签名）；可选参数 `--zip <path>`、`--key <path>`、`--out <path>`。
+- 首次运行会生成签名密钥 `dist/icy-json-handle.pem`（已由 `.gitignore` 忽略）。**请立即备份该密钥且不要提交到 Git**：以后上传新版本必须使用同一密钥，扩展 ID 才会保持不变，否则 360 商店会视为新扩展（或无法覆盖更新）。
+- 当前 1.1.0 安装包对应扩展 ID：`aglffphmidpkceenhfolipibakjbfhml`。
+- 如果 360 审核提示浏览器内核不支持某些 API，请确认测试机上的 360 浏览器为较新的 Chromium 内核版本（本项目使用 Manifest V3 与 `chrome.scripting`）。
 
 ## 版本号变更清单
 

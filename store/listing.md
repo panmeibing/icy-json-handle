@@ -140,9 +140,10 @@ What's new in 1.1.0
 | `store/screenshots/03-collapse-style.png` | 1280×800 PNG | 截图 3 | 折叠 + 图标/文件夹风格：展示折叠能力与显示开关 |
 | `store/screenshots/04-standalone-entry.png` | 1280×800 PNG | 截图 4 | 独立窗口入口页：输入框与文本工具（格式化 / 压缩 / 去转义 / Unicode转中文）、复制 / 清空 / 查看 JSON、选择文件、加载 URL |
 | `store/screenshots/05-large-json.png` | 1280×800 PNG | 截图 5 | 约 34 万行 / 4MB 大 JSON：体积、行数、深度、解析耗时 |
-| `store/promo/small-440x280.png` | 440×280 PNG | 小宣传图（**必填**） | 图标 + 名称 + 一句话卖点 |
+| `store/promo/small-440x280.png` | 440×280 PNG | 小宣传图（Chrome / Edge **必填**） | 图标 + 名称 + 一句话卖点 |
+| `store/promo/large-1400x560.png` | 1400×560 PNG | 大宣传图（Microsoft Edge 应用商店**必填**） | 品牌卖点 + 文本工具标签 + 真实界面预览 |
 
-> 说明：Chrome Web Store 要求至少 1 张、最多 5 张截图，尺寸 1280×800 或 640×400；小宣传图 440×280 为必填。截图全部由扩展真实渲染生成，演示数据为虚构内容，不含第三方素材。
+> 说明：Chrome Web Store 要求至少 1 张、最多 5 张截图，尺寸 1280×800 或 640×400；小宣传图 440×280 为必填。Microsoft Edge 应用商店另外要求一张大宣传图 1400×560。截图与宣传图全部由扩展真实渲染生成，演示数据为虚构内容，不含第三方素材。
 
 ---
 
@@ -247,7 +248,7 @@ Open DevTools → Network and repeat steps A and B: no requests to any server ar
 | 要求说明远程代码 | 使用 §3.4 文案：所有代码随包分发，Worker 仅在扩展源 iframe 内由包内 `src/worker.js`、`src/core.js` 创建。 |
 | 要求提供隐私政策可访问 URL | 确认 GitHub Pages 已部署，`https://panmeibing.github.io/icy-json-handle/privacy.html` 未登录可打开；或临时用仓库 Raw 链接。 |
 | 提示图标有透明边角 | 上传 `store/icon-store-128.png`（满底不透明版本），不要用带透明圆角外沿的 `icons/icon128.png`。 |
-| 提示截图尺寸不符 | 重新用 `node scripts/capture-screenshots.mjs` 生成 1280×800 与 440×280 素材。 |
+| 提示截图尺寸不符 | 重新用 `node scripts/capture-screenshots.mjs` 生成 1280×800、440×280 与 1400×560 素材。 |
 
 ---
 
@@ -261,6 +262,7 @@ store/listing.md                   本文件：上架文案、权限理由、提
 store/icon-store-128.png           商店图标（128×128，满底不透明）
 store/screenshots/01..05*.png      5 张商店截图（1280×800）
 store/promo/small-440x280.png      小宣传图（440×280）
+store/promo/large-1400x560.png     大宣传图（1400×560，Microsoft Edge 应用商店）
 store/demo.json                    截图与演示用虚构 JSON 数据
 scripts/package.mjs                打包脚本：生成可上传的 ZIP 并校验内容
 scripts/capture-screenshots.mjs    截图脚本：无头 Chrome 复现商店素材

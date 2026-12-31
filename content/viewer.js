@@ -57,6 +57,8 @@
     selLine: -1, selParts: [], selFlags: [], selValueText: '',
     valueState: 'idle',       // idle | loading | ready | truncated | error
     busy: false,              // 正在提交一次"修改"，期间禁止再次提交
+    dirty: false,             // 文档已在查看器内被修改，rawText 还是修改前的原文，需要时先同步
+    backBusy: false, rawBusy: false, textPromise: null,
     rawBytes: -1,
     opts: { showValue: true, showArrLeng: true, showIco: false, folderIco: false },
     search: { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 },
@@ -88,17 +90,32 @@
     st.rawText = String(text == null ? '' : text);
     st.url = url || '';
     st.rawBytes = -1;
+    st.dirty = false; st.backBusy = false; st.rawBusy = false; st.textPromise = null;
     buildDom();
     startWorker();
   }
 
   // 返回入口页：先彻底销毁查看器（Worker / 监听 / 定时器 / DOM），再回调入口页恢复输入界面
   function backToEntry() {
-    if (!st.mounted || typeof st.onBack !== 'function') return;
+    if (!st.mounted || typeof st.onBack !== 'function' || st.backBusy) return;
+    if (st.busy) { showMsg('修改正在保存，请稍候再返回'); return; }
     const cb = st.onBack;
-    const text = st.rawText;
-    teardownViewer();
-    try { cb(text); } catch (e) { icyLog('返回输入页回调失败:', (e && e.message) || e); }
+    const finish = (text) => {
+      if (!st.mounted) return;
+      teardownViewer();
+      try { cb(text); } catch (e) { icyLog('返回输入页回调失败:', (e && e.message) || e); }
+    };
+    if (!st.dirty) { finish(st.rawText); return; }
+    // 查看器里修改过节点：先取回当前文档全文，否则返回输入页会丢掉修改
+    st.backBusy = true;
+    showMsg('正在同步当前文档…');
+    syncRawText().then(
+      (text) => { st.backBusy = false; finish(text); },
+      (e) => {
+        st.backBusy = false;
+        if (st.mounted) showMsg('返回失败：' + ((e && e.message) || e));
+      }
+    );
   }
 
   function teardownViewer() {
@@ -120,6 +137,7 @@
     st.pending.clear();
     const root = document.getElementById('icy-root');
     if (root) root.remove();
+    if (measureEl) { try { measureEl.remove(); } catch (e) { /* 忽略 */ } measureEl = null; }
 
     // 复位状态：同一个 viewer 实例可在返回入口页后再次 mount
     st.rawText = ''; st.url = ''; st.channel = null;
@@ -136,6 +154,7 @@
     st.lastStart = -1; st.lastEnd = -1;
     st.selLine = -1; st.selParts = []; st.selFlags = []; st.selValueText = '';
     st.valueState = 'idle'; st.busy = false;
+    st.dirty = false; st.backBusy = false; st.rawBusy = false; st.textPromise = null;
     st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 };
     st.history = []; st.hIndex = -1;
     st.reqSeq = 0; st.reselectParts = null;
@@ -1317,6 +1336,60 @@
 
   /* ---------------- 修改 / 撤销 / 前进 ---------------- */
 
+  // 在查看器里修改节点后，st.rawText 仍是修改前的原文。返回输入页、切到「原始」视图、
+  // 或对原文做「去转义 / Unicode转中文」之前，先从当前解析结果取回最新全文并缓存回 rawText，
+  // 否则这些操作会看到（或带回入口页）修改前的旧内容。
+  function syncRawText() {
+    if (!st.dirty) return Promise.resolve(st.rawText);
+    if (st.textPromise) return st.textPromise;
+    st.textPromise = new Promise((resolve, reject) => {
+      const settle = (err, text) => {
+        st.textPromise = null;
+        if (!st.mounted) { reject(new Error('查看器已关闭')); return; }
+        if (err) { reject(new Error(String((err && err.message) || err))); return; }
+        if (typeof text !== 'string') { reject(new Error('未返回当前文档文本')); return; }
+        st.rawText = text;
+        st.rawBytes = -1;
+        st.dirty = false;
+        if (st.statsEl) updateStats();
+        resolve(text);
+      };
+      const op = 'format';   // 与查看器展示一致的 2 空格缩进文本
+      if (st.worker) {
+        const id = ++st.reqSeq;
+        st.pending.set(id, { fn: settle, kind: 'transform' });
+        st.worker.postMessage({ type: 'transform', id, op });
+        return;
+      }
+      if (st.channel === 'main' && st.rootValue != null) {
+        try {
+          const C = window.__ICY_CORE__;
+          if (!C) throw new Error('解析核心未加载，无法同步当前文档');
+          settle(null, C.transformValue(st.rootValue, op));
+        } catch (e) {
+          settle(String((e && e.message) || e), null);
+        }
+        return;
+      }
+      if (st.channel === 'background') {
+        const id = ++st.reqSeq;
+        try {
+          chrome.runtime.sendMessage({ type: 'icy-transform', id, op }, (resp) => {
+            const err = chrome.runtime.lastError;
+            if (err || !resp) { settle(err ? (err.message || String(err)) : '后台无响应', null); return; }
+            if (resp.type !== 'transform-result') { settle('后台返回格式错误', null); return; }
+            settle(resp.ok ? null : (resp.message || '转换失败'), resp.text);
+          });
+        } catch (e) {
+          settle(String((e && e.message) || e), null);
+        }
+        return;
+      }
+      settle(null, st.rawText);
+    });
+    return st.textPromise;
+  }
+
   function doSave() {
     if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
     if (st.busy) { showMsg('上一个修改尚未完成，请稍候'); return; }
@@ -1413,7 +1486,11 @@
       collapsed: new Set(st.collapsed),
     };
     st.busy = true;
-    const done = (err, model) => { st.busy = false; cb(err, model, info); };
+    const done = (err, model) => {
+      st.busy = false;
+      if (!err) st.dirty = true;   // 文档已变，原文缓存待同步
+      cb(err, model, info);
+    };
 
     const id = ++st.reqSeq;
     if (st.worker) {
@@ -1470,6 +1547,15 @@
     const info = TX_OPS[op];
     if (!info) return;
     if (st.busy || st.transforming) { showMsg('上一个操作尚未完成，请稍候'); return; }
+    // 修改过的文档：先在后台同步出最新全文，「去转义 / Unicode转中文」处理的是当前内容而不是修改前原文
+    if (info.raw && st.dirty) {
+      showMsg('正在同步当前文档…');
+      syncRawText().then(
+        () => runTransform(op),
+        (e) => { if (st.mounted) showMsg('同步当前文档失败：' + ((e && e.message) || e)); }
+      );
+      return;
+    }
     // 大文档保护：转换结果往往是原文的数倍，且要整段生成、复制或下载；
     // Worker 虽不阻塞界面，但 5MB 以上的转换耗时和内存都不划算，直接提示不做。
     if (rawByteSize() > TX_MAX_BYTES) {
@@ -1656,6 +1742,7 @@
     st.body.scrollTop = 0;
     st.parseFailed = false;
     st.autoUnescaped = false;
+    st.dirty = false; st.backBusy = false; st.rawBusy = false; st.textPromise = null;
     st.rawText = String(text == null ? '' : text);
     st.rawBytes = -1;
     st.total = 0; st.depth = 0; st.parseMs = 0;
@@ -1707,14 +1794,31 @@
   }
 
   function toggleRaw() {
+    if (st.busy) { toast('修改正在保存，请稍候'); return; }
     if (st.rawMode) {
       // 没有行模型时退回树视图只会是一片空白：保持原始文本并提示原因
       if (st.parseFailed) { toast('无法解析，仅可查看原始文本'); return; }
       if (!st.visible) { toast('正在解析，请稍候再切换回树视图'); return; }
       hideRawView();
-    } else {
-      showRawView();
+      return;
     }
+    if (st.rawBusy) return;
+    if (!st.dirty) { showRawView(); return; }
+    // 修改过的文档：先取回最新全文再展示原始视图，避免看到修改前的旧文本
+    st.rawBusy = true;
+    st.rawBtn.disabled = true;
+    syncRawText().then(
+      () => {
+        st.rawBusy = false;
+        st.rawBtn.disabled = false;
+        if (st.mounted && !st.rawMode) showRawView();
+      },
+      (e) => {
+        st.rawBusy = false;
+        st.rawBtn.disabled = false;
+        if (st.mounted) toast('获取当前文档失败：' + ((e && e.message) || e));
+      }
+    );
   }
 
   function showMsg(msg, info) {

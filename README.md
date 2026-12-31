@@ -192,7 +192,7 @@ icons/               16/32/48/128 图标（icon.svg 为矢量源文件）
 test/                大样本测试数据
 PRIVACY.md           隐私政策（中英双语）
 docs/                GitHub Pages：产品页与隐私政策（index.html / privacy.html）+ 上架准备说明（release.md）
-store/               上架资料：listing.md、商店截图、小宣传图、商店图标、演示数据
+store/               上架资料：listing.md、商店截图、小/大宣传图（440×280、1400×560）、商店图标、演示数据
 scripts/             发布工具：package.mjs 打包、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
 web/                 网页版入口源码：index.html + web.js + web.css（web.css 响应式布局与独立窗口共用；构建时复制扩展运行时到 dist/web）
 ```
