@@ -213,7 +213,7 @@
             <div class="icy-mainrow">
               <a href="#" target="_blank" id="icy-link" class="icy-link">Link</a>
               <button id="icy-save" type="button" title="把文本框内容写回该节点">修改</button>
-              <button id="icy-copy" type="button" title="复制该节点的值（字符串自动去引号）">复制值</button>
+              <button id="icy-copy" type="button" title="复制该节点的值（字符串自动去引号并反转义）">复制值</button>
               <button id="icy-undo" type="button" disabled title="撤销上一次修改">⇽撤销</button>
               <button id="icy-redo" type="button" disabled title="重做被撤销的修改">前进⇾</button>
             </div>
@@ -1211,30 +1211,48 @@
     try { return C.stringifyNode(st.lineRefs[i]); } catch (e) { return null; }
   }
 
+  // 「复制值」的文本格式：完整 JSON 字符串会先解析为实际内容（去外层引号并反转义
+  // \n / \" / \\ / \uXXXX 等）；截断或无法整体解析的文本退回只去首尾引号，避免抛错。
+  function valueForCopy(raw) {
+    if (raw.length > 1 && raw.charAt(0) === '"' && raw.charAt(raw.length - 1) === '"') {
+      try {
+        const v = JSON.parse(raw);
+        if (typeof v === 'string') return v;
+      } catch (e) { /* 落回只去外层引号 */ }
+      return raw.slice(1, -1);
+    }
+    return raw;
+  }
+
   function copySelectedValue() {
     if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
     if (st.valueState === 'loading') { showMsg('节点值仍在加载，请稍候再试'); return; }
     if (st.valueState === 'error') { showMsg('无法获取该节点的值'); return; }
     const raw = st.selValueText;
     if (!raw) { showMsg('该节点没有可复制的值'); return; }
-    let t = raw;
-    if (t.length > 1 && t.charAt(0) === '"' && t.charAt(t.length - 1) === '"') t = t.slice(1, -1);
-    copyText(t, false);   // 空字符串也要复制（否则会误报"请先选择节点"）
-    flashCopied('#icy-copy');
+    const t = valueForCopy(raw);
+    copyText(t).then((ok) => {   // 空字符串也要复制（否则会误报"请先选择节点"）
+      if (ok) flashCopied('#icy-copy');
+      else showMsg('复制失败：浏览器未允许写入剪贴板');
+    });
   }
 
   function copySelectedPath() {
     if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
-    copyText(pathString(st.selParts, st.selFlags), false);
-    flashCopied('#icy-copypath');
+    copyText(pathString(st.selParts, st.selFlags)).then((ok) => {
+      if (ok) flashCopied('#icy-copypath');
+      else showMsg('复制失败：浏览器未允许写入剪贴板');
+    });
   }
 
   function copySelectedKey() {
     if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
     const k = st.keys[st.selLine];
     if (k === null || k === undefined) { showMsg('该节点没有键名'); return; }
-    copyText(String(k), false);
-    flashCopied('#icy-copykey');
+    copyText(String(k)).then((ok) => {
+      if (ok) flashCopied('#icy-copykey');
+      else showMsg('复制失败：浏览器未允许写入剪贴板');
+    });
   }
 
   // 复制成功后按钮短暂变成"已复制"，1.2 秒后恢复原文案
@@ -1833,10 +1851,13 @@
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(ok, () => {
-        try { legacyCopy(text); ok(); } catch (e) { fail(e); }
+        if (legacyCopy(text)) ok();
+        else fail(new Error('浏览器未允许写入剪贴板'));
       });
+    } else if (legacyCopy(text)) {
+      ok();
     } else {
-      try { legacyCopy(text); ok(); } catch (e) { fail(e); }
+      fail(new Error('浏览器未允许写入剪贴板'));
     }
   }
 
@@ -2012,26 +2033,41 @@
     return n + ' B';
   }
 
-  function copyText(s, withToast) {
-    const done = () => {
-      if (withToast !== false) toast('已复制 ' + (s.length > 1024 ? (s.length / 1024).toFixed(1) + 'KB' : s.length + ' 字符'));
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(s).then(done, () => { legacyCopy(s); done(); });
-    } else {
-      legacyCopy(s);
-      done();
-    }
+  // 复制文本到剪贴板：优先异步 Clipboard API，失败或不可用时退回 execCommand。
+  // 返回 Promise<boolean>，调用方据此决定是否提示成功/失败（不会在写入被拒时仍显示「已复制」）。
+  function copyText(s) {
+    return new Promise((resolve) => {
+      const useLegacy = () => resolve(legacyCopy(s));
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(s).then(() => resolve(true), useLegacy);
+      } else {
+        useLegacy();
+      }
+    });
   }
 
+  // 退回方案：临时只读 textarea + execCommand('copy')；检查 execCommand 返回值确认真实复制成功，
+  // 结束后还原原焦点，避免抢走树 / 面板的键盘焦点。
   function legacyCopy(s) {
+    const active = document.activeElement;
     const ta = document.createElement('textarea');
     ta.value = s;
-    ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
     document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); } catch (e) { /* 忽略 */ }
-    ta.remove();
+    let ok = false;
+    try {
+      ta.select();
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    } finally {
+      ta.remove();
+      if (active && typeof active.focus === 'function' && document.contains(active)) {
+        try { active.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      }
+    }
+    return ok;
   }
 
   function toast(msg) {
