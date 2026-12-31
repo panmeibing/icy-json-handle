@@ -29,6 +29,7 @@ node scripts/crx.mjs       # 生成 dist/icy-json-handle-<version>.crx
 ```
 
 - 输出：`dist/icy-json-handle-<version>.crx`（内嵌同一个 ZIP 与 RSA-SHA256 签名）；可选参数 `--zip <path>`、`--key <path>`、`--out <path>`。
+- 打包白名单已预留多语言目录：`_locales/<locale>/messages.json` 会递归纳入 ZIP；若存在 `_locales` 则 `manifest.json` 必须声明 `default_locale` 且对应默认语言包齐全，否则 `package.mjs` 会直接报错。
 - 首次运行会生成签名密钥 `dist/icy-json-handle.pem`（已由 `.gitignore` 忽略）。**请立即备份该密钥且不要提交到 Git**：以后上传新版本必须使用同一密钥，扩展 ID 才会保持不变，否则 360 商店会视为新扩展（或无法覆盖更新）。
 - 当前 1.1.0 安装包对应扩展 ID：`aglffphmidpkceenhfolipibakjbfhml`。
 - 如果 360 审核提示浏览器内核不支持某些 API，请确认测试机上的 360 浏览器为较新的 Chromium 内核版本（本项目使用 Manifest V3 与 `chrome.scripting`）。

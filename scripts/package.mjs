@@ -26,6 +26,8 @@ const INCLUDE_DIRS = [
   { dir: 'content', exts: ['.js', '.css'] },
   { dir: 'src', exts: ['.js'] },
   { dir: 'icons', exts: ['.png'] },   // icon.svg 仅作矢量源，不进包
+  // 多语言预留：_locales/<locale>/messages.json；目录当前可以不存在，存在时递归纳入
+  { dir: '_locales', exts: ['.json'], recursive: true, optional: true },
 ];
 
 const FORBIDDEN = [
@@ -78,18 +80,39 @@ function collectFiles(manifest) {
 
   add('manifest.json');
   for (const f of EXTRA_FILES) add(f);
+  const walk = (absDir, relDir, cfg) => {
+    for (const name of fs.readdirSync(absDir).sort()) {
+      const abs = path.join(absDir, name);
+      const rel = `${relDir}/${name}`;
+      if (fs.statSync(abs).isDirectory()) {
+        if (cfg.recursive) walk(abs, rel, cfg);
+        continue;
+      }
+      if (cfg.exts.includes(path.extname(name))) add(rel);
+    }
+  };
   for (const dir of INCLUDE_DIRS) {
     const absDir = path.join(ROOT, dir.dir);
-    if (!fs.existsSync(absDir)) fail('缺少目录：' + dir.dir);
-    for (const name of fs.readdirSync(absDir).sort()) {
-      if (dir.exts.includes(path.extname(name))) add(`${dir.dir}/${name}`);
+    if (!fs.existsSync(absDir)) {
+      if (dir.optional) continue;
+      fail('缺少目录：' + dir.dir);
     }
+    walk(absDir, dir.dir, dir);
   }
   for (const rel of readManifestRefs(manifest)) add(rel);
   for (const rel of readDynamicRefs()) add(rel);
 
   for (const rel of files) {
     if (FORBIDDEN.some((re) => re.test(rel))) fail('包内出现禁止文件：' + rel);
+  }
+  // _locales 与 manifest.default_locale 必须成对出现且默认语言包存在
+  const localeFiles = [...files].filter((rel) => rel.startsWith('_locales/'));
+  if (localeFiles.length && !manifest.default_locale) {
+    fail('包含 _locales 但 manifest.json 未声明 default_locale');
+  }
+  if (manifest.default_locale) {
+    const defaultMsg = `_locales/${manifest.default_locale}/messages.json`;
+    if (!files.has(defaultMsg)) fail('缺少默认语言包：' + defaultMsg);
   }
   return [...files].sort();
 }
