@@ -191,7 +191,7 @@
         <span class="icy-back-label">回到输入页，继续编辑、格式化、压缩或复制 JSON 文本</span>
         <kbd class="icy-back-kbd">Alt + ←</kbd>
       </div>` : ''}
-      <div class="icy-body" id="icy-body"><div class="icy-spacer" id="icy-spacer"></div></div>
+      <div class="icy-body" id="icy-body"><div class="icy-spacer" id="icy-spacer" role="tree" aria-label="JSON 结构树" tabindex="0"></div></div>
       <div class="icy-panel min" id="icy-panel">
         <span class="icy-minbtn" id="icy-minbtn" title="展开面板"></span>
         <div class="icy-valueAct">
@@ -323,8 +323,9 @@
     // 收起后整个小方块都可点（按钮之外的边角也有效）
     st.panel.addEventListener('click', (e) => { if (st.panelMin && e.target === st.panel) togglePanel(); });
 
-    // 树：点击 / 悬停
+    // 树：点击 / 悬停 / 键盘导航
     st.spacer.addEventListener('click', onRowsClick);
+    st.spacer.addEventListener('keydown', onTreeKeydown);
     st.spacer.addEventListener('mouseover', (e) => {
       const row = e.target.closest('.icy-row');
       if (!row) { st.pathTips.textContent = ''; return; }
@@ -757,6 +758,13 @@
     let html = '';
     for (let r = start; r < end; r++) html += rowHTML(r);
     st.spacer.innerHTML = html;
+    // aria-activedescendant 只能指向当前已渲染的行；选中行滚出渲染窗口时移除
+    const selRow = st.selLine >= 0 ? rowOfLine(st.selLine) : -1;
+    if (selRow >= start && selRow < end) {
+      st.spacer.setAttribute('aria-activedescendant', 'icy-row-' + st.selLine);
+    } else {
+      st.spacer.removeAttribute('aria-activedescendant');
+    }
   }
 
   /* ---------------- 原始文本视图（虚拟滚动） ----------------
@@ -887,7 +895,11 @@
     if (st.search.matchSet && st.search.matchSet.has(r)) cls += ' icy-match';
     if (r === st.search.curRow) cls += ' icy-cur';
 
-    let h = `<div class="${cls}" data-i="${i}" data-r="${r}" style="top:${r * ROW_H}px">`;
+    let h = `<div class="${cls}" id="icy-row-${i}" role="treeitem" aria-level="${st.indents[i] + 1}"` +
+      ` aria-posinset="${r + 1}" aria-setsize="${st.visible.length}"` +
+      ` aria-selected="${i === st.selLine ? 'true' : 'false'}"` +
+      (collapsible ? ` aria-expanded="${collapsed ? 'false' : 'true'}"` : '') +
+      ` data-i="${i}" data-r="${r}" style="top:${r * ROW_H}px">`;
     h += guidesHTML(i);
     h += `<span class="icy-elmBox">`;
     h += collapsible
@@ -986,6 +998,10 @@
   function onRowsClick(e) {
     const row = e.target.closest('.icy-row');
     if (!row) return;
+    // 点击行后把焦点收进树容器，便于继续用方向键浏览
+    if (document.activeElement !== st.spacer) {
+      try { st.spacer.focus({ preventScroll: true }); } catch (err) { st.spacer.focus(); }
+    }
     const i = +row.dataset.i;
     const kind = st.kinds[i];
     const collapsible = kind === K_OPEN_OBJ || kind === K_OPEN_ARR;
@@ -1017,6 +1033,78 @@
     st.selFlags = info.flags;
     render(true);
     updatePanel();
+  }
+
+  // 键盘导航：按可见行号移动选中项，先滚动保证目标行在视口内再重渲染
+  function moveSelRow(r) {
+    const vis = st.visible;
+    if (!vis || !vis.length) return;
+    if (r < 0) r = 0;
+    if (r >= vis.length) r = vis.length - 1;
+    const body = st.body, h = body.clientHeight;
+    const y = r * ROW_H;
+    if (y < body.scrollTop) body.scrollTop = y;
+    else if (y + ROW_H > body.scrollTop + h) body.scrollTop = y + ROW_H - h;
+    selectLine(vis[r]);
+  }
+
+  // 方向键 / Home / End / PageUp / PageDown / Enter / Space
+  function onTreeKeydown(e) {
+    if (st.rawMode) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const vis = st.visible;
+    if (!vis || !vis.length) return;
+    const key = e.key;
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'ArrowRight' &&
+        key !== 'ArrowLeft' && key !== 'Home' && key !== 'End' &&
+        key !== 'PageDown' && key !== 'PageUp' && key !== 'Enter' && key !== ' ') return;
+    const curRow = st.selLine >= 0 ? rowOfLine(st.selLine) : -1;
+    const page = Math.max(1, Math.floor(st.body.clientHeight / ROW_H) - 1);
+    if (key === 'ArrowDown') moveSelRow(curRow < 0 ? 0 : curRow + 1);
+    else if (key === 'ArrowUp') moveSelRow(curRow < 0 ? vis.length - 1 : curRow - 1);
+    else if (key === 'PageDown') moveSelRow((curRow < 0 ? 0 : curRow) + page);
+    else if (key === 'PageUp') moveSelRow((curRow < 0 ? 0 : curRow) - page);
+    else if (key === 'Home') moveSelRow(0);
+    else if (key === 'End') moveSelRow(vis.length - 1);
+    else if (key === 'ArrowRight') {
+      if (curRow < 0) { moveSelRow(0); }
+      else {
+        const i = vis[curRow], k = st.kinds[i];
+        const collapsible = k === K_OPEN_OBJ || k === K_OPEN_ARR;
+        if (collapsible && st.collapsed.has(i)) {
+          // 折叠的容器 → 展开
+          st.collapsed.delete(i);
+          rebuildVisible(); remapSearch(); render(true); updateCount();
+        } else if (collapsible && curRow + 1 < vis.length && st.parent[vis[curRow + 1]] === i) {
+          // 已展开的容器 → 进入第一个子节点
+          moveSelRow(curRow + 1);
+        }
+      }
+    } else if (key === 'ArrowLeft') {
+      if (curRow < 0) { moveSelRow(0); }
+      else {
+        const i = vis[curRow], k = st.kinds[i];
+        const collapsible = k === K_OPEN_OBJ || k === K_OPEN_ARR;
+        if (collapsible && !st.collapsed.has(i)) {
+          // 展开的容器 → 折叠
+          st.collapsed.add(i);
+          rebuildVisible(); remapSearch(); render(true); updateCount();
+        } else {
+          // 折叠容器或叶子 → 跳到父节点
+          const p = st.parent[i];
+          if (p !== -1) {
+            const pr = rowOfLine(p);
+            if (pr >= 0) moveSelRow(pr);
+          }
+        }
+      }
+    } else if (key === 'Enter' || key === ' ') {
+      if (curRow >= 0) {
+        const i = vis[curRow], k = st.kinds[i];
+        if (k === K_OPEN_OBJ || k === K_OPEN_ARR) toggleLine(i);
+      }
+    }
+    e.preventDefault();
   }
 
   // 输入框宽度随内容自适应：用一个隐藏 span 测量文本宽度，写回 input 的 width。
@@ -1790,6 +1878,7 @@
     if (errBox) errBox.remove();
     st.rawMode = false;
     st.rawRows = null; st.rawRowCount = 0;
+    setTreeA11y(true);
     st.rawBtn.classList.remove('icy-active');
     st.spacer.style.display = '';
     st.spacer.style.height = '0px';
@@ -1825,9 +1914,26 @@
 
   /* ---------------- 杂项 ---------------- */
 
+  // 原始视图下容器不再是树：临时移除 tree 角色与键盘可聚焦性；切回树视图恢复
+  function setTreeA11y(on) {
+    if (!st.spacer) return;
+    if (on) {
+      st.spacer.setAttribute('role', 'tree');
+      st.spacer.setAttribute('aria-label', 'JSON 结构树');
+      st.spacer.setAttribute('tabindex', '0');
+    } else {
+      if (document.activeElement === st.spacer) st.spacer.blur();
+      st.spacer.removeAttribute('role');
+      st.spacer.removeAttribute('aria-label');
+      st.spacer.removeAttribute('tabindex');
+      st.spacer.removeAttribute('aria-activedescendant');
+    }
+  }
+
   // 切到原始文本视图（幂等）：解析失败时这是唯一能展示的视图
   function showRawView() {
     st.rawMode = true;
+    setTreeA11y(false);
     st.rawBtn.classList.add('icy-active');
     buildRawRows();
     st.spacer.style.display = '';
@@ -1839,6 +1945,7 @@
 
   function hideRawView() {
     st.rawMode = false;
+    setTreeA11y(true);
     st.rawBtn.classList.remove('icy-active');
     st.spacer.style.display = '';
     st.spacer.textContent = '';

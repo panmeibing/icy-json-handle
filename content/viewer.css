@@ -25,6 +25,7 @@
 }
 #icy-root .icy-body.panel-open { padding-right: 540px; }
 #icy-root .icy-spacer { position: relative; min-width: 100%; }
+#icy-root .icy-spacer:focus { outline: none; }
 
 #icy-root .icy-row {
   position: absolute;
