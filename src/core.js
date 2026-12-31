@@ -122,6 +122,20 @@
     };
   }
 
+  // 在行模型 [start, end) 区间内做键名/值预览搜索，命中行号追加到 out。
+  // 查看器（Worker 分块扫描 / 主线程兜底）共用这一份匹配规则，避免两处条件漂移。
+  function searchLines(keys, previews, kinds, ql, start, end, out) {
+    for (let i = start; i < end; i++) {
+      const k = keys[i];
+      if (k !== null && k.toLowerCase().includes(ql)) { out.push(i); continue; }
+      const kind = kinds[i];
+      if (kind !== K_KV && kind !== K_EMPTY) continue;
+      const p = previews[i];
+      if (p !== '' && p.toLowerCase().includes(ql)) out.push(i);
+    }
+    return out;
+  }
+
   // 序列化单个节点（含整个子树）为带缩进的 JSON 文本，超长自动截断。
   // 传 undefined（闭合行 / 越界行号）返回 null。
   function stringifyNode(v) {
@@ -321,7 +335,7 @@
   global.__ICY_CORE__ = {
     K_KV, K_OPEN_OBJ, K_OPEN_ARR, K_CLOSE, K_EMPTY,
     MAX_VALUE_CHARS, TRUNCATE_SUFFIX, LIMITS,
-    flatten, stringifyNode, isTruncated, parseEditedText, replaceAt,
+    flatten, searchLines, stringifyNode, isTruncated, parseEditedText, replaceAt,
     unicodeToCnText, unescapeText, transformValue, transformRawText,
   };
 })(typeof self !== 'undefined' ? self : this);

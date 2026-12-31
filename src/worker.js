@@ -11,6 +11,10 @@ const C = self.__ICY_CORE__;
 let parsedValue = null;
 let lineRefs = null;   // 行号 → 节点引用（flatten 时顺带记录，取值 O(1)，不必每次遍历整棵树）
 let hasValue = false;
+// 当前行模型（供 Worker 内搜索使用；与回传主线程的模型同源）
+let modelKeys = null, modelPreviews = null, modelKinds = null;
+let searchGen = 0;     // 搜索代次：新搜索 / 文档变更时递增，用于中止仍在分块扫描的旧搜索
+const SEARCH_CHUNK = 50000;
 
 // 把值压平为行模型并回传主线程（refs 留在 Worker 内，不能随消息克隆出去）
 function buildModel(value, parseMs) {
@@ -18,6 +22,10 @@ function buildModel(value, parseMs) {
   const m = C.flatten(value);
   const flattenMs = performance.now() - t1;
   lineRefs = m.refs;
+  modelKeys = m.keys;
+  modelPreviews = m.previews;
+  modelKinds = m.kinds;
+  searchGen++;   // 文档已变：中止可能仍在分块扫描的旧搜索
 
   const kinds = Uint8Array.from(m.kinds);
   const indents = Int32Array.from(m.indents);
@@ -127,6 +135,41 @@ self.onmessage = (e) => {
         message: String((err && err.message) || err),
       });
     }
+    return;
+  }
+
+  // 搜索：在 Worker 内扫描行模型，避免主线程对百万行文档做全量扫描时卡顿。
+  // 大文档分块扫描，块间通过 setTimeout 让出事件循环：期间若收到新搜索或文档变更，
+  // searchGen 递增，旧扫描立即放弃且不再回传结果。
+  if (d.type === 'search') {
+    const id = d.id;
+    const gen = ++searchGen;
+    const ql = String(d.q == null ? '' : d.q).toLowerCase();
+    const keys = modelKeys, previews = modelPreviews, kinds = modelKinds;
+    const total = kinds ? kinds.length : 0;
+    const out = [];
+    if (!total || !ql) {
+      const empty = new Int32Array(0);
+      self.postMessage({ type: 'search-result', id, q: d.q, matches: empty }, [empty.buffer]);
+      return;
+    }
+    let i = 0;
+    const step = () => {
+      if (gen !== searchGen) return;
+      const end = Math.min(total, i + SEARCH_CHUNK);
+      C.searchLines(keys, previews, kinds, ql, i, end, out);
+      i = end;
+      if (i < total) { setTimeout(step, 0); return; }
+      const matches = Int32Array.from(out);
+      self.postMessage({ type: 'search-result', id, q: d.q, matches }, [matches.buffer]);
+    };
+    step();
+    return;
+  }
+
+  // 取消当前搜索（例如清空搜索框时，无需等旧扫描跑完）
+  if (d.type === 'search-cancel') {
+    searchGen++;
     return;
   }
 

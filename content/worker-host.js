@@ -28,6 +28,7 @@
       if (d.close && d.close.buffer) transfer.push(d.close.buffer);
       if (d.parent && d.parent.buffer) transfer.push(d.parent.buffer);
       if (d.counts && d.counts.buffer) transfer.push(d.counts.buffer);
+      if (d.matches && d.matches.buffer) transfer.push(d.matches.buffer);
     }
     try {
       parent.postMessage({ [FLAG]: true, msg: d }, '*', transfer);

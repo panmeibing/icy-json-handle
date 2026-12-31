@@ -60,7 +60,7 @@
     backBusy: false, rawBusy: false, textPromise: null,
     rawBytes: -1,
     opts: { showValue: true, showArrLeng: true, showIco: false, folderIco: false },
-    search: { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 },
+    search: { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1, pendingId: 0 },
     history: [], hIndex: -1,
     pending: new Map(), reqSeq: 0, reselectParts: null,
     rawMode: false, parseFailed: false, panelMin: true,   // 面板默认收起（刷新后保持收起，节省横向空间）
@@ -154,7 +154,7 @@
     st.selLine = -1; st.selParts = []; st.selFlags = []; st.selValueText = '';
     st.valueState = 'idle'; st.busy = false;
     st.dirty = false; st.backBusy = false; st.rawBusy = false; st.textPromise = null;
-    st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 };
+    st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1, pendingId: 0 };
     st.history = []; st.hIndex = -1;
     st.reqSeq = 0; st.reselectParts = null;
     st.tx = null; st.txOverlay = null; st.txTitle = null; st.txMeta = null;
@@ -648,6 +648,12 @@
     const m = e.data || {};
     if (m.type === 'error') { showParseError(m.message); return; }
     if (m.type === 'parsed') { onParsed(m); return; }
+    if (m.type === 'search-result') {
+      const p = st.pending.get(m.id);
+      st.pending.delete(m.id);
+      if (p && p.kind === 'search') p.fn(m.matches || null);
+      return;
+    }
     if (m.type === 'transform-result') {
       const p = st.pending.get(m.id);
       st.pending.delete(m.id);
@@ -1249,27 +1255,63 @@
 
   function doSearch(q) {
     if (!st.total) return;
-    const s = { q, lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 };
+    const prev = st.search;
+    // 上一轮搜索若仍在 Worker 中扫描，先撤掉它的待回调（旧结果到达时会被直接忽略）
+    if (prev && prev.pendingId) st.pending.delete(prev.pendingId);
+    const s = { q, lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1, pendingId: 0 };
     st.search = s;
 
     if (q) {
-      const ql = q.toLowerCase();
-      const keys = st.keys, previews = st.previews, kinds = st.kinds;
-      for (let i = 0; i < st.total; i++) {
-        const k = keys[i];
-        const hitKey = k !== null && k.toLowerCase().includes(ql);
-        const hitVal =
-          (kinds[i] === K_KV || kinds[i] === K_EMPTY) &&
-          previews[i] !== '' && previews[i].toLowerCase().includes(ql);
-        if (hitKey || hitVal) s.lineMatches.push(i);
+      if (st.worker) {
+        // 搜索下放 Worker：主线程不做全量扫描；先清掉旧高亮并显示"搜索中…"，结果回来再回填
+        const id = ++st.reqSeq;
+        s.pendingId = id;
+        st.pending.set(id, {
+          kind: 'search',
+          fn: (matches) => {
+            if (!st.mounted || st.search !== s) return;
+            s.pendingId = 0;
+            // Worker 通道中断（matches 为 null）时退回主线程扫描同一份模型
+            finishSearch(s, matches == null ? scanMatches(q.toLowerCase()) : matches);
+          },
+        });
+        st.worker.postMessage({ type: 'search', id, q });
+        rebuildVisible();
+        remapSearch();
+        render(true);
+        updateCount();
+        return;
       }
-      const parent = st.parent, collapsed = st.collapsed;
-      for (let n = 0; n < s.lineMatches.length; n++) {
-        let p = parent[s.lineMatches[n]];
-        while (p !== -1) { collapsed.delete(p); p = parent[p]; }
-      }
+      finishSearch(s, scanMatches(q.toLowerCase()));
+      return;
     }
 
+    // 清空搜索框：通知 Worker 中止可能仍在分块扫描的旧搜索
+    if (prev && prev.pendingId && st.worker) {
+      try { st.worker.postMessage({ type: 'search-cancel' }); } catch (e) { /* 忽略 */ }
+    }
+    rebuildVisible();
+    remapSearch();
+    render(true);
+    updateCount();
+  }
+
+  // 主线程兜底扫描（无 Worker 时）：与 Worker 端共用 core.searchLines 的匹配规则
+  function scanMatches(ql) {
+    const out = [];
+    const C = window.__ICY_CORE__;
+    if (C && C.searchLines) C.searchLines(st.keys, st.previews, st.kinds, ql, 0, st.total, out);
+    return out;
+  }
+
+  // 回填搜索结果：展开命中节点的祖先，重建可见行并定位当前命中项
+  function finishSearch(s, lineMatches) {
+    s.lineMatches = lineMatches;
+    const parent = st.parent, collapsed = st.collapsed;
+    for (let n = 0; n < lineMatches.length; n++) {
+      let p = parent[lineMatches[n]];
+      while (p !== -1) { collapsed.delete(p); p = parent[p]; }
+    }
     rebuildVisible();
     remapSearch();
     render(true);
@@ -1325,6 +1367,7 @@
   function updateCount() {
     const s = st.search;
     if (!s.q) { st.countEl.textContent = ''; return; }
+    if (s.pendingId) { st.countEl.textContent = '搜索中…'; return; }
     st.countEl.textContent = s.rows.length ? `${s.idx + 1}/${s.rows.length}` : '无结果';
   }
 
@@ -1728,6 +1771,8 @@
       try { st.worker.onmessage = null; st.worker.onerror = null; st.worker.terminate(); } catch (e) { /* 忽略 */ }
       st.worker = null;
     }
+    // 先替换搜索状态：flushPending 触发的搜索回调会因对象已变而直接返回，不会回写旧模型
+    st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1, pendingId: 0 };
     flushPending('文档已重新载入');
     st.pending.clear();
     const errBox = st.root.querySelector('.icy-error');
@@ -1754,7 +1799,6 @@
     st.selValueText = ''; st.valueState = 'idle';
     st.history = []; st.hIndex = -1;
     updateHistoryButtons();
-    st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1 };
     if (st.searchInput) st.searchInput.value = '';
     st.countEl.textContent = '';
     st.lastStart = -1; st.lastEnd = -1;
