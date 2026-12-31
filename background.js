@@ -193,7 +193,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const newRoot = CORE.replaceAt(doc.root, msg.line, newValue);
       const m = flattenWithTiming(newRoot);
       cacheDoc(tabId, newRoot, m.refs);
-      sendResponse({ type: 'replace-result', id: msg.id, ok: true, model: toModel(m, 0) });
+      // 同 Worker：随结果回传最新格式化全文，主线程同步 rawText，避免降级后回到旧原文
+      let text = null;
+      try { text = CORE.transformValue(newRoot, 'format'); } catch (e) { text = null; }
+      sendResponse({ type: 'replace-result', id: msg.id, ok: true, model: toModel(m, 0), text });
     } catch (e) {
       sendResponse({
         type: 'replace-result', id: msg.id, ok: false,

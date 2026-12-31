@@ -56,7 +56,7 @@
     selLine: -1, selParts: [], selFlags: [], selValueText: '',
     valueState: 'idle',       // idle | loading | ready | truncated | error
     busy: false,              // 正在提交一次"修改"，期间禁止再次提交
-    dirty: false,             // 文档已在查看器内被修改，rawText 还是修改前的原文，需要时先同步
+    dirty: false,             // rawText 落后于当前文档（仅主线程通道修改后会置位；Worker/后台随 replace 回传全文同步）
     backBusy: false, rawBusy: false, textPromise: null,
     rawBytes: -1,
     opts: { showValue: true, showArrLeng: true, showIco: false, folderIco: false },
@@ -665,7 +665,7 @@
       st.pending.delete(m.id);
       if (!p) return;
       if (m.type === 'subtree-result') p.fn(m.text);
-      else p.fn(m.ok ? null : m.message, m.model || null);
+      else p.fn(m.ok ? null : m.message, m.model || null, m.text);
     }
   }
 
@@ -1528,9 +1528,20 @@
       collapsed: new Set(st.collapsed),
     };
     st.busy = true;
-    const done = (err, model) => {
+    const done = (err, model, latestText) => {
       st.busy = false;
-      if (!err) st.dirty = true;   // 文档已变，原文缓存待同步
+      if (!err) {
+        if (typeof latestText === 'string') {
+          // Worker / 后台随 replace 结果回传最新全文：同步缓存回 rawText（含 stats 刷新）。
+          // 这样即使该通道随后崩溃降级、用 rawText 重新解析，也不会退回修改前的旧内容。
+          st.rawText = latestText;
+          st.rawBytes = -1;
+          st.dirty = false;
+        } else {
+          // 主线程通道不随结果回传全文（避免阻塞），按需再同步
+          st.dirty = true;
+        }
+      }
       cb(err, model, info);
     };
 
@@ -1565,7 +1576,7 @@
         st.pending.delete(id);
         if (!p) return;
         if (err || !resp) return p.fn(err ? err.message : '后台无响应', null);
-        p.fn(resp.ok ? null : resp.message, resp.model || null);
+        p.fn(resp.ok ? null : resp.message, resp.model || null, resp.text);
       });
     } catch (e) {
       st.pending.delete(id);

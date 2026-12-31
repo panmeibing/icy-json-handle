@@ -173,7 +173,9 @@ self.onmessage = (e) => {
     return;
   }
 
-  // 面板"修改"：把第 line 行节点替换为编辑后的 JSON 文本，重新压平并回传新模型
+  // 面板"修改"：把第 line 行节点替换为编辑后的 JSON 文本，重新压平并回传新模型。
+  // 同时回传最新格式化全文：主线程同步更新 rawText 缓存，之后即使 Worker 崩溃降级
+  // （改用后台或主线程通道重新解析），也不会拿到修改前的旧原文。
   if (d.type === 'replace') {
     if (!hasValue) {
       self.postMessage({ type: 'replace-result', id: d.id, ok: false, message: '未解析任何文档' });
@@ -185,7 +187,9 @@ self.onmessage = (e) => {
       const model = buildModel(parsedValue, 0);
       const buffers = model._buffers;
       delete model._buffers;
-      self.postMessage({ type: 'replace-result', id: d.id, ok: true, model }, buffers);
+      let text = null;
+      try { text = C.transformValue(parsedValue, 'format'); } catch (e) { text = null; }
+      self.postMessage({ type: 'replace-result', id: d.id, ok: true, model, text }, buffers);
     } catch (err) {
       self.postMessage({
         type: 'replace-result', id: d.id, ok: false,
