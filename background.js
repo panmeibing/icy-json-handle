@@ -133,8 +133,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     try {
       const t0 = performance.now();
       let value;
+      let loose = false;
       try {
-        value = JSON.parse(msg.text);
+        // 标准 JSON 走原生快路径；失败时才尝试宽松解析（Python 对象等）
+        const parsed = CORE.parseJsonAny(msg.text);
+        value = parsed.value;
+        loose = parsed.loose;
       } catch (err) {
         sendResponse({ type: 'error', message: String((err && err.message) || err) });
         return;
@@ -144,6 +148,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       cacheDoc(tabId, value, m.refs);
       const model = toModel(m, parseMs);
       model.type = 'parsed';
+      model.loose = loose;
       sendResponse(model);
     } catch (e) {
       sendResponse({ type: 'error', message: 'background: ' + String((e && e.message) || e) });

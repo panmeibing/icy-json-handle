@@ -63,7 +63,7 @@
     search: { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1, pendingId: 0 },
     history: [], hIndex: -1,
     pending: new Map(), reqSeq: 0, reselectParts: null,
-    rawMode: false, parseFailed: false, panelMin: true,   // 面板默认收起（刷新后保持收起，节省横向空间）
+    rawMode: false, parseFailed: false, looseParsed: false, panelMin: true,   // 面板默认收起（刷新后保持收起，节省横向空间）
     rawRows: null, rawRowCount: 0,   // 原始文本视图虚拟行索引：rawRows[2r]=起始偏移，rawRows[2r+1]=结束偏移
     // 入口页（网页版 / 独立窗口）点「查看 JSON」时传入 onBack：查看器顶部显示返回条，可退回入口页继续编辑
     onBack: null, prevTitle: '', evAbort: null, searchDebTimer: 0, backBar: null,
@@ -86,6 +86,7 @@
     st.web = !!(opts && opts.web);
     st.workerUrl = (opts && opts.workerUrl) || '';
     st.autoUnescaped = !!(opts && opts.autoUnescaped);
+    st.looseParsed = false;
     st.onBack = (opts && typeof opts.onBack === 'function') ? opts.onBack : null;
     st.onDocChange = (opts && typeof opts.onDocChange === 'function') ? opts.onDocChange : null;
     st.prevTitle = document.title;
@@ -151,7 +152,7 @@
     st.isLast = null; st.visible = null; st.lineRefs = null; st.rootValue = null;
     st.bgTried = false; st.workerUrl = ''; st.standalone = false; st.web = false;
     st.autoUnescaped = false; st.transforming = false; st.txToken++;
-    st.rawBytes = -1; st.rawMode = false; st.parseFailed = false; st.panelMin = true;
+    st.rawBytes = -1; st.rawMode = false; st.parseFailed = false; st.looseParsed = false; st.panelMin = true;
     st.rawRows = null; st.rawRowCount = 0;
     st.opts = { showValue: true, showArrLeng: true, showIco: false, folderIco: false };
     st.lastStart = -1; st.lastEnd = -1;
@@ -625,9 +626,13 @@
       if (!st.mounted) return;
       try {
         const t0 = performance.now();
-        let value;
+        let value, loose = false;
         try {
-          value = JSON.parse(st.rawText);
+          const parsed = C.parseJsonAny
+            ? C.parseJsonAny(st.rawText)
+            : { value: JSON.parse(st.rawText), loose: false };
+          value = parsed.value;
+          loose = parsed.loose;
         } catch (err) {
           showParseError(String((err && err.message) || err));
           return;
@@ -639,7 +644,7 @@
         st.rootValue = value;
         st.lineRefs = m.refs;
         onParsed({
-          total: m.total, depth: m.depth, parseMs, flattenMs,
+          total: m.total, depth: m.depth, parseMs, flattenMs, loose,
           keys: m.keys, previews: m.previews,
           kinds: m.kinds, indents: m.indents, close: m.close, parent: m.parent, counts: m.counts,
         });
@@ -678,6 +683,8 @@
   // onParsed(m, pre)：pre 为"修改"前的现场信息（用于折叠状态重映射）
   function onParsed(m, pre) {
     st.parseFailed = false;
+    // 修改 / 撤销后回传的模型不带 loose 字段：保持上次初始解析的结果即可（修改成功时会在 sendReplace 里清掉）
+    if (typeof m.loose === 'boolean') st.looseParsed = m.loose;
     st.total = m.total;
     st.depth = m.depth; st.parseMs = m.parseMs;
     st.keys = m.keys; st.previews = m.previews;
@@ -1506,6 +1513,7 @@
         st.rawText = text;
         st.rawBytes = -1;
         st.dirty = false;
+        st.looseParsed = false;   // 取回的全文是格式化后的标准 JSON
         if (st.statsEl) updateStats();
         resolve(text);
       };
@@ -1663,6 +1671,7 @@
     const done = (err, model, latestText) => {
       st.busy = false;
       if (!err) {
+        st.looseParsed = false;   // 修改后文档已是标准 JSON 结构
         if (typeof latestText === 'string') {
           // Worker / 后台随 replace 结果回传最新全文：同步缓存回 rawText（含 stats 刷新）。
           // 这样即使该通道随后崩溃降级、用 rawText 重新解析，也不会退回修改前的旧内容。
@@ -1935,6 +1944,7 @@
     st.body.scrollTop = 0;
     st.parseFailed = false;
     st.autoUnescaped = false;
+    st.looseParsed = false;
     st.dirty = false; st.backBusy = false; st.rawBusy = false; st.textPromise = null;
     st.rawText = String(text == null ? '' : text);
     st.rawBytes = -1;
@@ -2042,6 +2052,7 @@
   function updateStats() {
     st.statsEl.textContent =
       `${fmtBytes(rawByteSize())} · ${st.total.toLocaleString()} 行 · 深度 ${st.depth} · 解析 ${Math.round(st.parseMs)}ms` +
+      (st.looseParsed ? ' · 已按宽松 JSON 解析' : '') +
       (st.autoUnescaped ? ' · 已自动去转义后解析' : '');
     // Chrome 单个元素高度上限约 3355 万像素，超出后虚拟滚动的定位会失真
     if (st.visible && st.visible.length * ROW_H > 33000000) {

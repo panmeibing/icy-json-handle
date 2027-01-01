@@ -172,7 +172,7 @@
         if (!p) return;
         txPending.delete(m.id);
         clearTimeout(p.timer);
-        if (m.ok) p.resolve({ text: m.text, ms: m.ms });
+        if (m.ok) p.resolve({ text: m.text, ms: m.ms, loose: !!m.loose });
         else p.reject(new Error(m.message || '转换失败'));
       };
       w.onerror = (ev) => {
@@ -218,18 +218,22 @@
     });
   }
 
+  // 返回 { text, loose }：标准 JSON 先走原生 JSON.parse，失败再尝试宽松解析
+  // （Python 对象里的单引号 / None / True / False、未加引号的键、尾逗号、注释等）
   function transformSync(text, op) {
     if (!CORE) throw new Error(MODE.coreMissingMsg);
     if (op === 'format' || op === 'compact') {
-      let value;
+      let parsed;
       try {
-        value = JSON.parse(text);
+        parsed = CORE.parseJsonAny
+          ? CORE.parseJsonAny(text)
+          : { value: JSON.parse(text), loose: false };
       } catch (e) {
         throw new Error('JSON 格式错误：' + ((e && e.message) || e));
       }
-      return CORE.transformValue(value, op);
+      return { text: CORE.transformValue(parsed.value, op), loose: !!parsed.loose };
     }
-    return CORE.transformRawText(text, op);
+    return { text: CORE.transformRawText(text, op), loose: false };
   }
 
   function setTransformBusy(b) {
@@ -282,16 +286,20 @@
     try {
       let result = null;
       let ms = 0;
+      let loose = false;
       if (inBytes <= TX_SYNC_MAX_BYTES) {
         // 小文本让出一帧，确保"正在…"提示与按钮禁用状态先渲染；同步转换本身只有几毫秒
         await new Promise((resolve) => setTimeout(resolve, 0));
-        result = transformSync(raw, op);
+        const r = transformSync(raw, op);
+        result = r.text;
+        loose = r.loose;
         ms = performance.now() - t0;
       } else {
         let workerErr = null;
         try {
           const r = await transformInWorker(raw, op);
           result = r.text;
+          loose = !!r.loose;
           ms = r.ms;
         } catch (e) {
           workerErr = e;
@@ -305,14 +313,17 @@
           }
           // Worker 不可用或出错：1 MB 以内退回主线程，避免功能不可用
           await new Promise((resolve) => setTimeout(resolve, 0));
-          result = transformSync(raw, op);
+          const r = transformSync(raw, op);
+          result = r.text;
+          loose = r.loose;
           ms = performance.now() - t0;
         }
       }
       if (typeof result !== 'string') throw new Error(info.label + '失败：未返回结果');
       const outBytes = byteSize(result);
       const note = info.label + '完成：' + fmtSize(inBytes) + ' → ' + fmtSize(outBytes) +
-        ' · 用时 ' + Math.max(0, Math.round(ms)) + ' ms';
+        ' · 用时 ' + Math.max(0, Math.round(ms)) + ' ms' +
+        (loose ? '（已按宽松 JSON 解析，输出为标准 JSON）' : '');
       applyTransformed(result, note);
     } catch (e) {
       setMsg(String((e && e.message) || e));
@@ -475,41 +486,64 @@
     return true;
   }
 
-  function mountText(raw, label) {
-    const text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '');
-    if (!text.trim()) { setMsg('内容为空：请粘贴 JSON 文本、选择文件或加载 URL。'); return false; }
-    if (text.length <= PRE_VALIDATE_MAX) {
-      try {
-        JSON.parse(text);
-      } catch (e) {
-        const errMsg = (e && e.message) || e;
-        // 粘贴的是被转义的 JSON（如 {\"a\":1} 或 "{\"a\":1}"）时，自动去转义并校验；
-        // 只有去转义后确实是合法 JSON 才自动挂载，普通语法错误仍留在入口页方便修改。
-        if (CORE && CORE.transformRawText && text.indexOf('\\') !== -1) {
-          let fixed = null;
-          try {
-            fixed = CORE.transformRawText(text, 'unescape');
-            JSON.parse(fixed);
-          } catch (e2) { fixed = null; }
-          if (fixed != null) {
-            try {
-              return mountViewer(fixed, label, { autoUnescaped: true });
-            } catch (e3) {
-              setMsg('打开失败：' + ((e3 && e3.message) || e3));
-              return false;
-            }
-          }
-        }
-        setMsg('JSON 格式错误：' + errMsg);
-        return false;
-      }
-    }
+  // 中小文本先在入口页校验语法，格式错误时留在输入页可直接修改（避免挂载后原始文本页只读）；
+  // 大文本不重复解析，直接交给 Worker（解析失败会在 viewer 的原始文本页提示）。
+  // 标准 JSON 始终先走原生 JSON.parse 快路径；失败后才在 256KB 以内同步尝试宽松解析
+  // （Python 对象 / JS 对象字面量等）；更大的非标准文本直接交给 Worker，避免主线程同步扫描。
+  function mountViewerOrReport(text, label, opts) {
     try {
-      return mountViewer(text, label);
+      return mountViewer(text, label, opts);
     } catch (e) {
       setMsg('打开失败：' + ((e && e.message) || e));
       return false;
     }
+  }
+
+  function mountText(raw, label) {
+    const text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '');
+    if (!text.trim()) { setMsg('内容为空：请粘贴 JSON 文本、选择文件或加载 URL。'); return false; }
+    if (text.length <= PRE_VALIDATE_MAX) {
+      const canLoose = !!(CORE && CORE.parseJsonAny);
+      const syncLoose = canLoose && text.length <= TX_SYNC_MAX_BYTES;
+      let valid = false;
+      let parseErr = null;
+      try {
+        JSON.parse(text);
+        valid = true;
+      } catch (e) {
+        parseErr = new Error('JSON 格式错误：' + ((e && e.message) || e));
+      }
+      if (!valid && syncLoose) {
+        try {
+          CORE.parseJsonAny(text);
+          valid = true;
+        } catch (e) {
+          parseErr = new Error((e && e.message) || e);
+        }
+      }
+      if (!valid) {
+        // 粘贴的是被转义的 JSON（如 {\"a\":1} 或 "{\"a\":1}"）时，自动去转义并校验；
+        // 只有去转义后确实是合法 JSON（小文本也允许宽松格式）才自动挂载，普通语法错误仍留在入口页方便修改。
+        if (CORE && CORE.transformRawText && text.indexOf('\\') !== -1) {
+          let fixed = null;
+          try {
+            fixed = CORE.transformRawText(text, 'unescape');
+            if (syncLoose) CORE.parseJsonAny(fixed);
+            else JSON.parse(fixed);
+          } catch (e2) { fixed = null; }
+          if (fixed != null) return mountViewerOrReport(fixed, label, { autoUnescaped: true });
+        }
+        // 超过同步宽松校验上限：可能是 Python 对象等非标准格式，交给 Worker 尝试；
+        // 若确实是错误文本，会在查看器原始文本视图里显示带定位的错误（可返回入口继续修改）。
+        if (canLoose && text.length > TX_SYNC_MAX_BYTES) {
+          return mountViewerOrReport(text, label);
+        }
+        const msg = (parseErr && parseErr.message) || String(parseErr || '');
+        setMsg(msg.indexOf('JSON 格式错误') === 0 ? msg : 'JSON 格式错误：' + msg);
+        return false;
+      }
+    }
+    return mountViewerOrReport(text, label);
   }
 
   function viewFromTextarea() {
@@ -563,8 +597,8 @@
         // 防止把 HTML 错误页等当 JSON 挂载后只看到"解析失败"；数字/布尔/null 也放行
         const t = text.replace(/^\uFEFF/, '').trim();
         const c = t.charAt(0);
-        const looksJson = c === '{' || c === '[' || c === '"' ||
-          /^(-?\d|true\b|false\b|null\b)/.test(t);
+        const looksJson = c === '{' || c === '[' || c === '"' || c === "'" ||
+          /^(-?\d|true\b|false\b|null\b|None\b|True\b|False\b)/.test(t);
         if (!looksJson) {
           setMsg('该 URL 返回的内容看起来不是 JSON（请检查链接是否指向 API / JSON 文件）。');
           return;

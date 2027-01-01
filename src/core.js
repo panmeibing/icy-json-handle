@@ -162,6 +162,345 @@
     }
   }
 
+  // ---- 宽松 JSON 解析（标准 JSON.parse 失败时的兜底）----
+  // 只处理常见、无歧义的非标准写法：单引号字符串（含 \' \xHH \UXXXXXXXX）、
+  // Python 的 None / True / False、未加引号的键、数字键、尾逗号、// 与 /* */ 注释、
+  // Python 元组 (1, 2)。不做任何表达式求值（不使用 eval / new Function），
+  // 只识别白名单字面量，其余内容直接报错并给出行号列号。
+  const LOOSE_MAX_DEPTH = 512;
+
+  function parseLooseJson(text) {
+    const s = text == null ? '' : String(text);
+    const n = s.length;
+    let i = 0;
+
+    const isDigit = (c) => c >= 48 && c <= 57;
+    const isIdentStart = (c) =>
+      (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+    const isIdentPart = (c) => isIdentStart(c) || isDigit(c);
+
+    function describeAt(pos) {
+      if (pos >= n) return '内容结束';
+      const c = s.charCodeAt(pos);
+      if (c === 10 || c === 13) return '换行';
+      if (c < 0x20) return '\\x' + (c < 16 ? '0' : '') + c.toString(16);
+      return '“' + s.charAt(pos) + '”';
+    }
+
+    function fail(msg, pos) {
+      const p = Math.max(0, Math.min(n, typeof pos === 'number' ? pos : i));
+      let line = 1, col = 1;
+      for (let k = 0; k < p; k++) {
+        const c = s.charCodeAt(k);
+        if (k === 0 && c === 0xFEFF) continue;   // BOM 不占列
+        if (c === 10) { line++; col = 1; }
+        else if (c !== 13) col++;
+      }
+      const err = new Error('第 ' + line + ' 行第 ' + col + ' 列：' + msg);
+      err.line = line; err.col = col; err.reason = msg;
+      return err;
+    }
+
+    function skip() {
+      while (i < n) {
+        const c = s.charCodeAt(i);
+        if (c === 32 || c === 9 || c === 10 || c === 13 || c === 11 || c === 12 ||
+            c === 0xFEFF || c === 0xA0) { i++; continue; }
+        if (c === 47) {   // '/'
+          const d = i + 1 < n ? s.charCodeAt(i + 1) : 0;
+          if (d === 47) {   // 行注释
+            i += 2;
+            while (i < n) {
+              const e = s.charCodeAt(i);
+              if (e === 10 || e === 13) break;
+              i++;
+            }
+            continue;
+          }
+          if (d === 42) {   // 块注释
+            const start = i;
+            i += 2;
+            while (i + 1 < n && !(s.charCodeAt(i) === 42 && s.charCodeAt(i + 1) === 47)) i++;
+            if (i + 1 >= n) throw fail('注释 /* 未闭合', start);
+            i += 2;
+            continue;
+          }
+        }
+        break;
+      }
+    }
+
+    function hexAt(start, len) {
+      if (start + len > n) return -1;
+      let v = 0;
+      for (let k = start; k < start + len; k++) {
+        const c = s.charCodeAt(k);
+        let d;
+        if (c >= 48 && c <= 57) d = c - 48;
+        else if (c >= 65 && c <= 70) d = c - 55;
+        else if (c >= 97 && c <= 102) d = c - 87;
+        else return -1;
+        v = v * 16 + d;
+      }
+      return v;
+    }
+
+    function parseString() {
+      const quote = s.charCodeAt(i);
+      const start = i;
+      i++;
+      let out = '';
+      let seg = i;
+      let escaped = false;
+      while (i < n) {
+        const c = s.charCodeAt(i);
+        if (c === quote) {
+          const chunk = s.slice(seg, i);
+          i++;
+          return escaped ? out + chunk : chunk;
+        }
+        if (c === 92) {   // '\'
+          escaped = true;
+          out += s.slice(seg, i);
+          i++;
+          if (i >= n) throw fail('字符串中的转义序列未结束', i - 1);
+          const e = s.charCodeAt(i);
+          if (e === 34) { out += '"'; i++; }
+          else if (e === 39) { out += "'"; i++; }
+          else if (e === 92) { out += '\\'; i++; }
+          else if (e === 47) { out += '/'; i++; }
+          else if (e === 98) { out += '\b'; i++; }
+          else if (e === 102) { out += '\f'; i++; }
+          else if (e === 110) { out += '\n'; i++; }
+          else if (e === 114) { out += '\r'; i++; }
+          else if (e === 116) { out += '\t'; i++; }
+          else if (e === 117) {   // \uXXXX
+            const code = hexAt(i + 1, 4);
+            if (code < 0) throw fail('\\u 后需要 4 位十六进制数', i - 1);
+            out += String.fromCharCode(code);
+            i += 5;
+          } else if (e === 120) {   // \xHH（Python 字符串常见）
+            const code = hexAt(i + 1, 2);
+            if (code < 0) throw fail('\\x 后需要 2 位十六进制数', i - 1);
+            out += String.fromCharCode(code);
+            i += 3;
+          } else if (e === 85) {   // \UXXXXXXXX（Python 字符串常见）
+            const code = hexAt(i + 1, 8);
+            if (code < 0) throw fail('\\U 后需要 8 位十六进制数', i - 1);
+            if (code > 0x10FFFF) throw fail('\\U 码位超出 Unicode 范围', i - 1);
+            out += String.fromCodePoint(code);
+            i += 9;
+          } else {
+            throw fail('不支持的转义序列 \\' + s.charAt(i), i - 1);
+          }
+          seg = i;
+          continue;
+        }
+        if (c < 0x20) throw fail('字符串中包含未转义的控制字符', i);
+        i++;
+      }
+      throw fail('字符串未闭合', start);
+    }
+
+    function readWord() {
+      const start = i;
+      i++;
+      while (i < n && isIdentPart(s.charCodeAt(i))) i++;
+      return s.slice(start, i);
+    }
+
+    function parseWord() {
+      const start = i;
+      const w = readWord();
+      if (w === 'true' || w === 'True') return true;
+      if (w === 'false' || w === 'False') return false;
+      if (w === 'null' || w === 'None') return null;
+      if (w === 'undefined') throw fail('不支持 undefined（无标准 JSON 表示，可改用 null）', start);
+      if (w === 'NaN' || w === 'Infinity' || w === 'inf' || w === 'nan') {
+        throw fail('不支持 ' + w + '（无标准 JSON 表示）', start);
+      }
+      const next = i < n ? s.charCodeAt(i) : 0;
+      if (next === 40) {
+        throw fail('不支持的表达式 “' + w + '(...)”（仅支持字面量，不支持函数调用）', start);
+      }
+      if ((w === 'r' || w === 'b' || w === 'u' || w === 'f' || w === 'R' || w === 'B' || w === 'U' || w === 'F') &&
+          (next === 34 || next === 39)) {
+        throw fail('不支持带前缀的字符串（如 ' + w + "'...'）", start);
+      }
+      throw fail('无法识别的值 “' + w + '”（仅支持 JSON / Python 字面量，不支持函数调用或表达式）', start);
+    }
+
+    function parseNumber() {
+      const start = i;
+      let c = s.charCodeAt(i);
+      if (c === 45 || c === 43) { i++; c = i < n ? s.charCodeAt(i) : 0; }
+      if (c === 73 || c === 105) throw fail('不支持 Infinity（无标准 JSON 表示）', start);
+      if (!isDigit(c)) throw fail('数字格式不正确', start);
+      while (i < n && isDigit(s.charCodeAt(i))) i++;
+      if (i < n && s.charCodeAt(i) === 46) {
+        i++;
+        const f = i;
+        while (i < n && isDigit(s.charCodeAt(i))) i++;
+        if (i === f) throw fail('小数点后缺少数字', start);
+      }
+      if (i < n && (s.charCodeAt(i) === 101 || s.charCodeAt(i) === 69)) {
+        i++;
+        if (i < n) {
+          const sg = s.charCodeAt(i);
+          if (sg === 43 || sg === 45) i++;
+        }
+        const es = i;
+        while (i < n && isDigit(s.charCodeAt(i))) i++;
+        if (i === es) throw fail('指数部分缺少数字', start);
+      }
+      const after = i < n ? s.charCodeAt(i) : 0;
+      if (after && (isIdentStart(after) || isDigit(after) || after === 46)) {
+        throw fail('数字格式不正确（后跟意外字符 ' + describeAt(i) + '）', start);
+      }
+      return Number(s.slice(start, i));
+    }
+
+    function setKey(obj, key, val) {
+      if (key === '__proto__') {
+        // 直接赋值会触发原型 setter，必须按自有属性写入，避免污染原型
+        Object.defineProperty(obj, key, { value: val, enumerable: true, writable: true, configurable: true });
+      } else {
+        obj[key] = val;
+      }
+    }
+
+    function parseObject(depth) {
+      const start = i;
+      i++;
+      const obj = {};
+      skip();
+      if (i < n && s.charCodeAt(i) === 125) { i++; return obj; }
+      while (true) {
+        skip();
+        if (i >= n) throw fail('对象未闭合，缺少 }', start);
+        const ks = i;
+        const c = s.charCodeAt(i);
+        let key;
+        if (c === 34 || c === 39) {
+          key = parseString();
+        } else if (isDigit(c) || c === 45 || c === 43) {
+          parseNumber();
+          key = s.slice(ks, i);
+        } else if (isIdentStart(c)) {
+          const w = readWord();
+          if (w === 'True') key = 'true';
+          else if (w === 'False') key = 'false';
+          else if (w === 'None') key = 'null';
+          else key = w;
+        } else {
+          throw fail('对象的键必须是字符串、标识符或数字，遇到 ' + describeAt(i), i);
+        }
+        skip();
+        if (i >= n || s.charCodeAt(i) !== 58) throw fail('对象的键 “' + key + '” 后面缺少冒号', ks);
+        i++;
+        const val = parseValue(depth + 1);
+        setKey(obj, key, val);
+        skip();
+        if (i >= n) throw fail('对象未闭合，缺少 }', start);
+        const d = s.charCodeAt(i);
+        if (d === 44) {
+          i++;
+          skip();
+          if (i < n && s.charCodeAt(i) === 125) { i++; return obj; }
+          continue;
+        }
+        if (d === 125) { i++; return obj; }
+        throw fail('对象中缺少逗号或 }，遇到 ' + describeAt(i), i);
+      }
+    }
+
+    function parseArray(depth) {
+      const start = i;
+      i++;
+      const arr = [];
+      skip();
+      if (i < n && s.charCodeAt(i) === 93) { i++; return arr; }
+      while (true) {
+        arr.push(parseValue(depth + 1));
+        skip();
+        if (i >= n) throw fail('数组未闭合，缺少 ]', start);
+        const c = s.charCodeAt(i);
+        if (c === 44) {
+          i++;
+          skip();
+          if (i < n && s.charCodeAt(i) === 93) { i++; return arr; }
+          continue;
+        }
+        if (c === 93) { i++; return arr; }
+        throw fail('数组中缺少逗号或 ]，遇到 ' + describeAt(i), i);
+      }
+    }
+
+    function parseTuple(depth) {
+      const start = i;
+      i++;
+      const arr = [];
+      skip();
+      if (i < n && s.charCodeAt(i) === 41) { i++; return arr; }
+      while (true) {
+        arr.push(parseValue(depth + 1));
+        skip();
+        if (i >= n) throw fail('元组未闭合，缺少 )', start);
+        const c = s.charCodeAt(i);
+        if (c === 44) {
+          i++;
+          skip();
+          if (i < n && s.charCodeAt(i) === 41) { i++; return arr; }
+          continue;
+        }
+        if (c === 41) { i++; return arr; }
+        throw fail('元组中缺少逗号或 )，遇到 ' + describeAt(i), i);
+      }
+    }
+
+    function parseValue(depth) {
+      if (depth > LOOSE_MAX_DEPTH) {
+        throw fail('嵌套层数超过上限（' + LOOSE_MAX_DEPTH + ' 层）', i);
+      }
+      skip();
+      if (i >= n) throw fail('内容意外结束', i);
+      const c = s.charCodeAt(i);
+      if (c === 123) return parseObject(depth);
+      if (c === 91) return parseArray(depth);
+      if (c === 40) return parseTuple(depth);
+      if (c === 34 || c === 39) return parseString();
+      if (c === 45 || c === 43 || isDigit(c)) return parseNumber();
+      if (isIdentStart(c)) return parseWord();
+      throw fail('意外的字符 ' + describeAt(i), i);
+    }
+
+    skip();
+    if (i >= n) throw fail('内容为空', 0);
+    const value = parseValue(0);
+    skip();
+    if (i < n) throw fail('JSON 结束后还有多余内容 ' + describeAt(i), i);
+    return value;
+  }
+
+  // 统一解析入口：标准 JSON 始终先走原生 JSON.parse（百万行快路径零回退）；
+  // 只有严格解析失败时才尝试宽松解析，返回 { value, loose }。
+  function parseJsonAny(text) {
+    const s = text == null ? '' : String(text);
+    const strictSrc = s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s;
+    try {
+      return { value: JSON.parse(strictSrc), loose: false };
+    } catch (strictErr) {
+      try {
+        return { value: parseLooseJson(s), loose: true };
+      } catch (looseErr) {
+        const err = new Error((looseErr && looseErr.message) || String(looseErr));
+        err.looseError = looseErr;
+        err.strictError = strictErr;
+        throw err;
+      }
+    }
+  }
+
   // 把第 target 行对应的节点替换为 newValue，返回（可能被替换的）根节点。
   // 遍历顺序与 flatten 完全一致。
   function replaceAt(root, target, newValue) {
@@ -220,15 +559,15 @@
   function unicodeToCnText(text) {
     const s = String(text);
     const out = [];
-    let last = 0, inStr = false, changed = false;
+    let last = 0, quote = 0, changed = false;   // quote: 当前字符串的引号类型（双引号或单引号，兼容 Python 对象）
     const n = s.length;
     for (let i = 0; i < n; i++) {
       const c = s.charCodeAt(i);
-      if (!inStr) {
-        if (c === 34) inStr = true;
+      if (!quote) {
+        if (c === 34 || c === 39) quote = c;
         continue;
       }
-      if (c === 34) { inStr = false; continue; }
+      if (c === quote) { quote = 0; continue; }
       if (c !== 92) continue; // 只处理反斜杠转义
       const next = i + 1 < n ? s.charCodeAt(i + 1) : 0;
       if (next !== 117) { i++; continue; } // 跳过被转义字符（\"、\\ 等），避免误判字符串结束
@@ -276,7 +615,17 @@
       if (typeof v === 'string') return { text: v, changed: true };
     }
 
-    // 2) 没有外层引号、但整段是被转义的 JSON：包一层引号交给 JSON.parse 解码
+    // 2) 已是可直接解析的结构化文本（标准 JSON / Python 对象、数组等）：拒绝破坏性替换
+    let structured = false;
+    try {
+      JSON.parse(s);
+      structured = true;
+    } catch (e) {
+      try { parseLooseJson(s); structured = true; } catch (e2) { /* 不是结构化文本 */ }
+    }
+    if (structured) throw new Error('当前文本已是合法的 JSON / 对象字面量，无需去转义');
+
+    // 3) 没有外层引号、但整段是被转义的 JSON：包一层引号交给 JSON.parse 解码
     if (s.indexOf('\\') !== -1) {
       try {
         const v = JSON.parse('"' + t + '"');
@@ -284,18 +633,13 @@
       } catch (e) { /* 含未转义引号或真实换行，走下面的兜底 */ }
     }
 
-    // 3) 本身已是合法 JSON：拒绝破坏性替换
-    let validJson = false;
-    try { JSON.parse(s); validJson = true; } catch (e) { /* 不是合法 JSON */ }
-    if (validJson) throw new Error('当前文本已是标准 JSON，无需去转义');
-
-    // 4) 兜底：单次扫描去掉 \", \\, \/ 的转义（保留 \n 等其余转义与原始换行）
+    // 4) 兜底：单次扫描去掉 \", \\, \/, \' 的转义（保留 \n 等其余转义与原始换行）
     const out = [];
     let last = 0, changed = false;
     for (let i = 0; i < s.length - 1; i++) {
       if (s.charCodeAt(i) !== 92) continue;
       const n = s.charCodeAt(i + 1);
-      if (n === 34 || n === 92 || n === 47) {
+      if (n === 34 || n === 92 || n === 47 || n === 39) {
         out.push(s.slice(last, i), s.charAt(i + 1));
         last = i + 2;
         i++;
@@ -335,7 +679,7 @@
   global.__ICY_CORE__ = {
     K_KV, K_OPEN_OBJ, K_OPEN_ARR, K_CLOSE, K_EMPTY,
     MAX_VALUE_CHARS, TRUNCATE_SUFFIX, LIMITS,
-    flatten, searchLines, stringifyNode, isTruncated, parseEditedText, replaceAt,
+    flatten, searchLines, stringifyNode, isTruncated, parseEditedText, parseLooseJson, parseJsonAny, replaceAt,
     unicodeToCnText, unescapeText, transformValue, transformRawText,
   };
 })(typeof self !== 'undefined' ? self : this);

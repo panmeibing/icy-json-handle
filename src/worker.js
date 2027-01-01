@@ -51,8 +51,12 @@ self.onmessage = (e) => {
   if (d.type === 'parse') {
     const t0 = performance.now();
     let value;
+    let loose = false;
     try {
-      value = JSON.parse(d.text);
+      // 先走原生 JSON.parse（标准 JSON 快路径）；失败时才尝试宽松解析（Python 对象等）
+      const parsed = C.parseJsonAny(d.text);
+      value = parsed.value;
+      loose = parsed.loose;
     } catch (err) {
       self.postMessage({ type: 'error', message: String((err && err.message) || err) });
       return;
@@ -63,6 +67,7 @@ self.onmessage = (e) => {
     hasValue = true;
 
     const model = buildModel(value, parseMs);
+    model.loose = loose;
     const buffers = model._buffers;
     delete model._buffers;
     model.type = 'parsed';
@@ -114,19 +119,21 @@ self.onmessage = (e) => {
       const t0 = performance.now();
       const src = d.text == null ? '' : String(d.text);
       let text;
+      let loose = false;
       if (d.op === 'format' || d.op === 'compact') {
-        let value;
+        let parsed;
         try {
-          value = JSON.parse(src);
+          parsed = C.parseJsonAny(src);
         } catch (err) {
           throw new Error('JSON 格式错误：' + String((err && err.message) || err));
         }
-        text = C.transformValue(value, d.op);
+        loose = parsed.loose;
+        text = C.transformValue(parsed.value, d.op);
       } else {
         text = C.transformRawText(src, d.op);
       }
       self.postMessage({
-        type: 'transform-text-result', id: d.id, ok: true, text,
+        type: 'transform-text-result', id: d.id, ok: true, text, loose,
         ms: performance.now() - t0,
       });
     } catch (err) {
