@@ -63,7 +63,7 @@ function readManifestRefs(m) {
 function readDynamicRefs() {
   const bg = fs.readFileSync(path.join(ROOT, 'background.js'), 'utf8');
   const refs = new Set();
-  for (const p of ['src/core.js', 'src/worker.js', 'content/viewer.css', 'content/viewer.js']) {
+  for (const p of ['src/i18n.js', 'src/core.js', 'src/worker.js', 'content/viewer.css', 'content/viewer.js']) {
     if (bg.includes(`'${p}'`)) refs.add(p);
   }
   if (bg.includes("getURL('standalone.html')")) refs.add('standalone.html');

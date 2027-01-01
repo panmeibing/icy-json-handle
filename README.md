@@ -5,11 +5,11 @@
 
 ## 网页版（无需安装扩展）
 
-直接复用扩展的查看器内核（`content/viewer.js`、`content/viewer.css`、`src/core.js`、`src/worker.js`、`src/entry.js`、`standalone.css`），
+直接复用扩展的查看器内核（`content/viewer.js`、`content/viewer.css`、`src/i18n.js`、`src/core.js`、`src/worker.js`、`src/entry.js`、`standalone.css`），
 网页专用外壳只有 `web/index.html` 与 `web/web.css`（入口逻辑 `src/entry.js` 与扩展独立窗口共用同一份），可部署到任何静态服务器（Nginx / GitHub Pages / 对象存储）。
 
 ```bash
-node scripts/build-web.mjs        # 生成 dist/web/（12 个文件，约 226KB）
+node scripts/build-web.mjs        # 生成 dist/web/（13 个文件，约 268KB）
 # 本地预览
 python -m http.server 8080 --directory dist/web
 ```
@@ -53,6 +53,7 @@ location ^~ /icyJsonHandle/ {
 - 入口页响应式布局（`web/web.css`，网页版与独立窗口共用）：大屏 / 宽屏下自动铺满视口，输入框随窗口高度拉伸；小屏 / 竖屏自动切换为纵向工具区与通栏按钮；矮横屏紧凑排版。
 - 输入框优化：粘贴 / 拖入超过 256 KB 的大段文本时，完整文本存入内存，输入框仅只读预览前 64 KB 并在末尾提示「剩余 X 的数据不显示」，按钮上显示完整大小；点击「查看 JSON」或 Ctrl/⌘ + Enter 按与文件相同的路径交给 Worker 解析完整内容，点「清空」可重新输入（扩展独立窗口同步生效）。预览态下若仍收到意外的 `input` 事件（自动填充 / 撤销 / 脚本赋值等），会保留内存中的完整文本并恢复只读预览，不会把截断预览误当全文或丢弃全文。
 - 返回输入页：从网页版 / 独立窗口入口页进入查看器后，顶部显示「← 返回输入」条（快捷键 Alt+←），点击即销毁查看器并回到输入页；输入框会带入查看器中的当前文档全文（在查看器里修改节点或「解析此结果」后的内容也会带回），大文本仍以只读 64 KB 预览 + 内存全文保留，可继续格式化 / 压缩 / 复制或再次查看。直接接管 JSON 页面（扩展页内模式）不显示返回条。
+- 中英双语：界面自动跟随浏览器语言——扩展读取 `chrome.i18n.getUILanguage()`，网页版读取 `navigator.language`，以 `zh` 开头显示简体中文，其他语言显示英文；覆盖入口页、独立窗口、查看器、帮助与快捷键面板、按钮提示及解析 / 转换错误信息，扩展名称、简介与工具栏提示也通过 `_locales` 本地化。后续新增语言只需在 `src/i18n.js` 与 `_locales/<locale>/messages.json` 补充对应语言包。
 - 帮助与快捷键：入口页右上角「帮助」按钮打开弹层，集中展示当前模式（网页版 / 独立窗口）的使用提示与快捷键，底部不再占用一行长提示；查看器面板搜索行末尾的「?」按钮或按 `?` 键可随时打开快捷键帮助，`Esc` 关闭；弹层内 Tab 焦点循环，关闭后焦点回到触发按钮。
 - 文本工具：入口页输入框底部（「清空」左侧）直接提供 `格式化`、`压缩`、`去转义`、`Unicode转中文` 和 `复制` 按钮，结果直接写回输入框，可一键复制再点「查看 JSON」；进入查看器后也可在面板底部使用同一组工具（结果弹层预览 64 KB，可复制或下载 `.json`，去转义后可直接「解析此结果」）。转换在 Worker 中完成，原文超过 5 MB 时提示不做以避免卡顿。入口页粘贴被转义的 JSON（如 `{\"a\":1}`）会自动识别并去转义后解析。
 - 宽松 JSON 解析（标准 JSON 失败时的兜底）：粘贴 Python 对象或 JS 对象字面量也能直接「查看 JSON」或格式化 / 压缩，输出一律转为标准 JSON。支持单引号字符串（含 `\'`、`\xHH`、`\UXXXXXXXX` 转义）、Python `None` / `True` / `False`、未加引号的键、数字键、尾逗号、`//` 与 `/* */` 注释、Python 元组 `(1, 2)` → 数组；`__proto__` 作为普通自有属性处理。函数调用或表达式（如 `datetime.now()`、`Decimal('1')`）、`undefined`、`NaN`、`Infinity`、集合、`bytes`、三引号 / 带前缀字符串会明确报错并给出行列位置，不做猜测。标准 JSON 仍优先走原生 `JSON.parse` 快路径，性能不受影响（4.3 MB / 52 万行 Python 风格文档 Worker 宽松解析约 30 ms）。面板里「修改节点」仍要求标准 JSON；`去转义` / `Unicode转中文` 对已是合法对象 / JSON 的文本拒绝破坏性替换（`Unicode转中文` 也支持单引号字符串内的 `\uXXXX`）。
@@ -119,8 +120,9 @@ JSON-handle 卡顿的根因：**全量 DOM 渲染 + 主线程同步解析 + 正�
   （22 万行样本实测：3.7ms/次 → 0ms/次）。`refs` 只留在解析侧，不随消息传给主线程，避免深拷贝整棵树。
 - **状态不存 DOM**：折叠/搜索状态全在模型里，重渲染无状态、可随时重建。
 
-## 功能（v1.2.0）
+## 功能（v1.3.0）
 
+- **中英双语界面**：自动跟随浏览器语言，中文环境显示简体中文，英文及其他语言环境显示英文；入口页、查看器、帮助弹层、按钮提示、解析与转换错误信息均同步切换，`manifest.json` 通过 `_locales/` 提供中英文名称、简介与工具栏提示
 - **独立窗口**：点击扩展工具栏图标，弹出一个独立的解析窗口（不依赖浏览器标签页）；可粘贴 JSON 文本、选择/拖入本地文件，或加载 JSON URL。再次点击图标可打开多个独立窗口，方便并排对比 JSON（每个窗口独立 Worker，关闭即释放内存）
 
 - **点击节点** → 选中（靛蓝实心圆角胶囊 + 白字）+ 右侧悬浮面板显示 `Path` / `Key` / `Value`（值以 4 空格缩进的 JSON 展示）
@@ -194,9 +196,11 @@ content/viewer.js    行模型 + 虚拟滚动渲染器 + 搜索/折叠/复制 + 
 content/worker-host.html  扩展源 Worker 桥接页（隐藏 iframe 内创建 Worker，绕开页面 CSP 对 Worker 的拦截）
 content/worker-host.js    桥接页脚本：在扩展源加载 src/worker.js，并与页面里的 viewer 转发消息
 content/viewer.css   全部样式（全部选择器以 #icy-root 前缀隔离，含暗色模式）
+src/i18n.js          中英双语界面文案与语言自动选择（扩展 / 网页版 / Worker / 后台共用；扩展读 chrome.i18n，网页版读 navigator.language）
 src/core.js          解析核心与文本转换（严格 / 宽松 JSON 解析、格式化 / 压缩 / 去转义 / Unicode转中文；Worker / background / 主线程三环境共用；LIMITS 为入口页与查看器共用阈值）
 src/entry.js         入口页共享逻辑（扩展独立窗口与网页版共用；粘贴 / 文件 / 拖拽 / URL / 文本工具 / 复制 / 返回输入页）
 src/worker.js        Worker 入口（解析、取值、修改、文本转换；独立窗口同源加载，JSON 页内经 worker-host 桥接）
+_locales/            扩展清单本地化：zh_CN（默认）与 en 的 messages.json
 icons/               16/32/48/128 图标（icon.svg 为矢量源文件）
 test/                大样本测试数据
 PRIVACY.md           隐私政策（中英双语）

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Icy JSON Handle · 独立窗口</title>
+  <title data-i18n="page.titleStandalone">Icy JSON Handle · 独立窗口</title>
   <link rel="icon" type="image/png" href="icons/icon48.png">
   <link rel="stylesheet" href="standalone.css">
   <link rel="stylesheet" href="web/web.css">
@@ -13,43 +13,44 @@
   <main class="sa-wrap">
     <header class="sa-head">
       <h1>Icy JSON Handle</h1>
-      <p>独立窗口 · 粘贴文本 / 拖入文件 / 加载 URL；多开几个窗口即可并排对比 JSON</p>
-      <button id="sa-help" type="button" class="sa-help-btn" aria-haspopup="dialog" aria-controls="sa-help-overlay" aria-expanded="false" title="使用提示与快捷键">
+      <p data-i18n="entry.subtitleStandalone">独立窗口 · 粘贴文本 / 拖入文件 / 加载 URL；多开几个窗口即可并排对比 JSON</p>
+      <button id="sa-help" type="button" class="sa-help-btn" aria-haspopup="dialog" aria-controls="sa-help-overlay" aria-expanded="false" title="使用提示与快捷键" data-i18n-title="entry.helpTitle">
         <svg class="sa-help-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.2 6.2a1.85 1.85 0 1 1 2.72 1.62c-.56.3-.92.73-.92 1.38v.22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".85" fill="currentColor"/></svg>
-        <span>帮助</span>
+        <span data-i18n="entry.help">帮助</span>
       </button>
     </header>
 
     <section class="sa-card" id="sa-card">
       <div class="sa-tools">
-        <button id="sa-file-btn" type="button" class="sa-btn">选择文件…</button>
+        <button id="sa-file-btn" type="button" class="sa-btn" data-i18n="entry.chooseFile">选择文件…</button>
         <input id="sa-file" type="file" accept=".json,application/json,text/plain,.txt" hidden>
         <div class="sa-url-box">
-          <input id="sa-url" type="text" placeholder="或输入 JSON URL（http/https）后回车" spellcheck="false" autocomplete="off">
-          <button id="sa-url-btn" type="button" class="sa-btn">加载 URL</button>
+          <input id="sa-url" type="text" placeholder="或输入 JSON URL（http/https）后回车" data-i18n-placeholder="entry.urlPlaceholder" spellcheck="false" autocomplete="off">
+          <button id="sa-url-btn" type="button" class="sa-btn" data-i18n="entry.loadUrl">加载 URL</button>
         </div>
       </div>
 
       <textarea id="sa-input" spellcheck="false"
-        placeholder="在此粘贴 JSON 文本，或把 .json 文件拖到这里…&#10;（Ctrl / ⌘ + Enter 开始查看）"></textarea>
+        placeholder="在此粘贴 JSON 文本，或把 .json 文件拖到这里…&#10;（Ctrl / ⌘ + Enter 开始查看）" data-i18n-placeholder="entry.inputPlaceholder"></textarea>
 
       <div class="sa-foot">
         <span id="sa-msg" class="sa-msg" role="alert"></span>
         <div class="sa-actions">
-          <div class="sa-tx-tools" role="group" aria-label="文本工具">
-            <button id="sa-fmt" type="button" class="sa-btn sa-tool" data-op="format" title="格式化：按 2 空格缩进重排 JSON">格式化</button>
-            <button id="sa-min" type="button" class="sa-btn sa-tool" data-op="compact" title="压缩：去掉多余空白，输出单行 JSON">压缩</button>
-            <button id="sa-unesc" type="button" class="sa-btn sa-tool" data-op="unescape" title="去转义：还原被转义的 JSON 文本">去转义</button>
-            <button id="sa-uni" type="button" class="sa-btn sa-tool" data-op="unicode" title="Unicode转中文：把 \uXXXX 转成中文字符">Unicode转中文</button>
+          <div class="sa-tx-tools" role="group" aria-label="文本工具" data-i18n-aria-label="entry.textToolsAria">
+            <button id="sa-fmt" type="button" class="sa-btn sa-tool" data-op="format" title="格式化：按 2 空格缩进重排 JSON" data-i18n-title="entry.toolFormatTitle" data-i18n="tool.format">格式化</button>
+            <button id="sa-min" type="button" class="sa-btn sa-tool" data-op="compact" title="压缩：去掉多余空白，输出单行 JSON" data-i18n-title="entry.toolCompactTitle" data-i18n="tool.compact">压缩</button>
+            <button id="sa-unesc" type="button" class="sa-btn sa-tool" data-op="unescape" title="去转义：还原被转义的 JSON 文本" data-i18n-title="entry.toolUnescapeTitle" data-i18n="tool.unescape">去转义</button>
+            <button id="sa-uni" type="button" class="sa-btn sa-tool" data-op="unicode" title="Unicode转中文：把 \uXXXX 转成中文字符" data-i18n-title="entry.toolUnicodeTitle" data-i18n="tool.unicode">Unicode转中文</button>
           </div>
-          <button id="sa-copy" type="button" class="sa-btn" title="复制当前输入框中的全部 JSON 文本（预览态复制内存中的完整内容）">复制</button>
-          <button id="sa-clear" type="button" class="sa-btn">清空</button>
-          <button id="sa-go" type="button" class="sa-btn sa-primary">查看 JSON</button>
+          <button id="sa-copy" type="button" class="sa-btn" title="复制当前输入框中的全部 JSON 文本（预览态复制内存中的完整内容）" data-i18n-title="entry.copyTitle" data-i18n="common.copy">复制</button>
+          <button id="sa-clear" type="button" class="sa-btn" data-i18n="entry.clear">清空</button>
+          <button id="sa-go" type="button" class="sa-btn sa-primary" data-i18n="entry.viewJson">查看 JSON</button>
         </div>
       </div>
     </section>
   </main>
 
+  <script src="src/i18n.js"></script>
   <script src="src/core.js"></script>
   <script src="content/viewer.js"></script>
   <script src="src/entry.js"></script>

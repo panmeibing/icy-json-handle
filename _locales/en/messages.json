@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Icy JSON Handle",
+    "description": "Extension name"
+  },
+  "extDescription": {
+    "message": "View, search, collapse, copy, and edit large JSON smoothly: virtual scrolling + Worker parsing, with multi-window side-by-side comparison.",
+    "description": "Extension description"
+  },
+  "extActionTitle": {
+    "message": "Icy JSON Handle: open a standalone JSON window",
+    "description": "Toolbar icon tooltip"
+  }
+}

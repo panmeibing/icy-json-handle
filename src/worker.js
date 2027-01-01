@@ -3,10 +3,15 @@
 // 在文件开头通过 importScripts('core.js') 引入核心。
 'use strict';
 
+if (typeof __ICY_I18N__ === 'undefined' && typeof importScripts === 'function') {
+  importScripts('i18n.js');
+}
 if (typeof __ICY_CORE__ === 'undefined' && typeof importScripts === 'function') {
   importScripts('core.js');
 }
 
+const I18N = self.__ICY_I18N__;
+const tr = (key, vars) => (I18N ? I18N.t(key, vars) : key);
 const C = self.__ICY_CORE__;
 let parsedValue = null;
 let lineRefs = null;   // 行号 → 节点引用（flatten 时顺带记录，取值 O(1)，不必每次遍历整棵树）
@@ -47,6 +52,8 @@ function buildModel(value, parseMs) {
 
 self.onmessage = (e) => {
   const d = e.data || {};
+  // 主线程随请求传入界面语言，保证错误信息与页面一致
+  if (d.locale && I18N) I18N.setLocale(d.locale);
 
   if (d.type === 'parse') {
     const t0 = performance.now();
@@ -92,8 +99,7 @@ self.onmessage = (e) => {
       let text;
       if (d.op === 'format' || d.op === 'compact') {
         if (!hasValue) {
-          throw new Error('当前 JSON 解析失败，无法' + (d.op === 'format' ? '格式化' : '压缩') +
-            '；可先尝试「去转义」或检查语法');
+          throw new Error(tr(d.op === 'format' ? 'tool.cantFormat' : 'tool.cantCompact'));
         }
         text = C.transformValue(parsedValue, d.op);
       } else {
@@ -125,7 +131,7 @@ self.onmessage = (e) => {
         try {
           parsed = C.parseJsonAny(src);
         } catch (err) {
-          throw new Error('JSON 格式错误：' + String((err && err.message) || err));
+          throw new Error(tr('core.jsonFormatError', { msg: String((err && err.message) || err) }));
         }
         loose = parsed.loose;
         text = C.transformValue(parsed.value, d.op);
@@ -185,7 +191,7 @@ self.onmessage = (e) => {
   // （改用后台或主线程通道重新解析），也不会拿到修改前的旧原文。
   if (d.type === 'replace') {
     if (!hasValue) {
-      self.postMessage({ type: 'replace-result', id: d.id, ok: false, message: '未解析任何文档' });
+      self.postMessage({ type: 'replace-result', id: d.id, ok: false, message: tr('worker.notParsed') });
       return;
     }
     try {

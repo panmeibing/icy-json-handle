@@ -6,6 +6,10 @@
 (function (global) {
   'use strict';
 
+  // 多语言：由 src/i18n.js 提供 __ICY_I18N__；未加载时退回 key 本身（便于独立单测 core）
+  const I18N = global.__ICY_I18N__ || null;
+  const tr = (key, vars) => (I18N ? I18N.t(key, vars) : key);
+
   const K_KV = 0;        // "key": value 原始值行
   const K_OPEN_OBJ = 1;  // 对象开始 {
   const K_OPEN_ARR = 2;  // 数组开始 [
@@ -14,7 +18,7 @@
 
   // 单个节点值在面板中展示 / 复制的上限（超出则截断，避免巨大文本卡死 UI）
   const MAX_VALUE_CHARS = 2 * 1024 * 1024;
-  const TRUNCATE_SUFFIX = '\n…（超过 2MB，已截断）';
+  function truncateSuffix() { return tr('core.truncatedSuffix'); }
 
   // 入口页与查看器共用的大文本 / 文本工具阈值（单一来源，避免两处硬编码漂移）
   const LIMITS = {
@@ -142,23 +146,24 @@
     if (v === undefined) return null;
     let s;
     try { s = JSON.stringify(v, null, 2); } catch (e) { s = String(v); }
-    if (s.length > MAX_VALUE_CHARS) s = s.slice(0, MAX_VALUE_CHARS) + TRUNCATE_SUFFIX;
+    if (s.length > MAX_VALUE_CHARS) s = s.slice(0, MAX_VALUE_CHARS) + truncateSuffix();
     return s;
   }
 
   function isTruncated(s) {
-    return typeof s === 'string' && s.length >= TRUNCATE_SUFFIX.length &&
-      s.lastIndexOf(TRUNCATE_SUFFIX) === s.length - TRUNCATE_SUFFIX.length;
+    const suffix = truncateSuffix();
+    return typeof s === 'string' && s.length >= suffix.length &&
+      s.lastIndexOf(suffix) === s.length - suffix.length;
   }
 
   // 解析面板里编辑后的文本（必须是合法 JSON；字符串带引号）
   function parseEditedText(s) {
     const t = String(s).trim();
-    if (t === '') throw new Error('内容为空');
+    if (t === '') throw new Error(tr('core.empty'));
     try {
       return JSON.parse(t);
     } catch (e) {
-      throw new Error('JSON 格式错误：' + e.message);
+      throw new Error(tr('core.jsonFormatError', { msg: e.message }));
     }
   }
 
@@ -180,11 +185,11 @@
     const isIdentPart = (c) => isIdentStart(c) || isDigit(c);
 
     function describeAt(pos) {
-      if (pos >= n) return '内容结束';
+      if (pos >= n) return tr('core.contentEnd');
       const c = s.charCodeAt(pos);
-      if (c === 10 || c === 13) return '换行';
+      if (c === 10 || c === 13) return tr('core.newline');
       if (c < 0x20) return '\\x' + (c < 16 ? '0' : '') + c.toString(16);
-      return '“' + s.charAt(pos) + '”';
+      return tr('core.quotedChar', { char: s.charAt(pos) });
     }
 
     function fail(msg, pos) {
@@ -196,7 +201,7 @@
         if (c === 10) { line++; col = 1; }
         else if (c !== 13) col++;
       }
-      const err = new Error('第 ' + line + ' 行第 ' + col + ' 列：' + msg);
+      const err = new Error(tr('core.errorPos', { line, col, msg }));
       err.line = line; err.col = col; err.reason = msg;
       return err;
     }
@@ -221,7 +226,7 @@
             const start = i;
             i += 2;
             while (i + 1 < n && !(s.charCodeAt(i) === 42 && s.charCodeAt(i + 1) === 47)) i++;
-            if (i + 1 >= n) throw fail('注释 /* 未闭合', start);
+            if (i + 1 >= n) throw fail(tr('core.commentUnclosed'), start);
             i += 2;
             continue;
           }
@@ -263,7 +268,7 @@
           escaped = true;
           out += s.slice(seg, i);
           i++;
-          if (i >= n) throw fail('字符串中的转义序列未结束', i - 1);
+          if (i >= n) throw fail(tr('core.escapeUnterminated'), i - 1);
           const e = s.charCodeAt(i);
           if (e === 34) { out += '"'; i++; }
           else if (e === 39) { out += "'"; i++; }
@@ -276,30 +281,30 @@
           else if (e === 116) { out += '\t'; i++; }
           else if (e === 117) {   // \uXXXX
             const code = hexAt(i + 1, 4);
-            if (code < 0) throw fail('\\u 后需要 4 位十六进制数', i - 1);
+            if (code < 0) throw fail(tr('core.u4'), i - 1);
             out += String.fromCharCode(code);
             i += 5;
           } else if (e === 120) {   // \xHH（Python 字符串常见）
             const code = hexAt(i + 1, 2);
-            if (code < 0) throw fail('\\x 后需要 2 位十六进制数', i - 1);
+            if (code < 0) throw fail(tr('core.x2'), i - 1);
             out += String.fromCharCode(code);
             i += 3;
           } else if (e === 85) {   // \UXXXXXXXX（Python 字符串常见）
             const code = hexAt(i + 1, 8);
-            if (code < 0) throw fail('\\U 后需要 8 位十六进制数', i - 1);
-            if (code > 0x10FFFF) throw fail('\\U 码位超出 Unicode 范围', i - 1);
+            if (code < 0) throw fail(tr('core.U8'), i - 1);
+            if (code > 0x10FFFF) throw fail(tr('core.UOutRange'), i - 1);
             out += String.fromCodePoint(code);
             i += 9;
           } else {
-            throw fail('不支持的转义序列 \\' + s.charAt(i), i - 1);
+            throw fail(tr('core.unsupportedEscape', { char: s.charAt(i) }), i - 1);
           }
           seg = i;
           continue;
         }
-        if (c < 0x20) throw fail('字符串中包含未转义的控制字符', i);
+        if (c < 0x20) throw fail(tr('core.controlChar'), i);
         i++;
       }
-      throw fail('字符串未闭合', start);
+      throw fail(tr('core.stringUnclosed'), start);
     }
 
     function readWord() {
@@ -315,33 +320,33 @@
       if (w === 'true' || w === 'True') return true;
       if (w === 'false' || w === 'False') return false;
       if (w === 'null' || w === 'None') return null;
-      if (w === 'undefined') throw fail('不支持 undefined（无标准 JSON 表示，可改用 null）', start);
+      if (w === 'undefined') throw fail(tr('core.undefinedUnsupported'), start);
       if (w === 'NaN' || w === 'Infinity' || w === 'inf' || w === 'nan') {
-        throw fail('不支持 ' + w + '（无标准 JSON 表示）', start);
+        throw fail(tr('core.literalUnsupported', { word: w }), start);
       }
       const next = i < n ? s.charCodeAt(i) : 0;
       if (next === 40) {
-        throw fail('不支持的表达式 “' + w + '(...)”（仅支持字面量，不支持函数调用）', start);
+        throw fail(tr('core.expressionUnsupported', { word: w }), start);
       }
       if ((w === 'r' || w === 'b' || w === 'u' || w === 'f' || w === 'R' || w === 'B' || w === 'U' || w === 'F') &&
           (next === 34 || next === 39)) {
-        throw fail('不支持带前缀的字符串（如 ' + w + "'...'）", start);
+        throw fail(tr('core.prefixedString', { sample: w + "'...'" }), start);
       }
-      throw fail('无法识别的值 “' + w + '”（仅支持 JSON / Python 字面量，不支持函数调用或表达式）', start);
+      throw fail(tr('core.unrecognizedValue', { word: w }), start);
     }
 
     function parseNumber() {
       const start = i;
       let c = s.charCodeAt(i);
       if (c === 45 || c === 43) { i++; c = i < n ? s.charCodeAt(i) : 0; }
-      if (c === 73 || c === 105) throw fail('不支持 Infinity（无标准 JSON 表示）', start);
-      if (!isDigit(c)) throw fail('数字格式不正确', start);
+      if (c === 73 || c === 105) throw fail(tr('core.infinityUnsupported'), start);
+      if (!isDigit(c)) throw fail(tr('core.badNumber'), start);
       while (i < n && isDigit(s.charCodeAt(i))) i++;
       if (i < n && s.charCodeAt(i) === 46) {
         i++;
         const f = i;
         while (i < n && isDigit(s.charCodeAt(i))) i++;
-        if (i === f) throw fail('小数点后缺少数字', start);
+        if (i === f) throw fail(tr('core.numberNoDigitAfterDot'), start);
       }
       if (i < n && (s.charCodeAt(i) === 101 || s.charCodeAt(i) === 69)) {
         i++;
@@ -351,11 +356,11 @@
         }
         const es = i;
         while (i < n && isDigit(s.charCodeAt(i))) i++;
-        if (i === es) throw fail('指数部分缺少数字', start);
+        if (i === es) throw fail(tr('core.numberNoDigitExponent'), start);
       }
       const after = i < n ? s.charCodeAt(i) : 0;
       if (after && (isIdentStart(after) || isDigit(after) || after === 46)) {
-        throw fail('数字格式不正确（后跟意外字符 ' + describeAt(i) + '）', start);
+        throw fail(tr('core.numberBadTrailing', { char: describeAt(i) }), start);
       }
       return Number(s.slice(start, i));
     }
@@ -377,7 +382,7 @@
       if (i < n && s.charCodeAt(i) === 125) { i++; return obj; }
       while (true) {
         skip();
-        if (i >= n) throw fail('对象未闭合，缺少 }', start);
+        if (i >= n) throw fail(tr('core.objectUnclosed'), start);
         const ks = i;
         const c = s.charCodeAt(i);
         let key;
@@ -393,15 +398,15 @@
           else if (w === 'None') key = 'null';
           else key = w;
         } else {
-          throw fail('对象的键必须是字符串、标识符或数字，遇到 ' + describeAt(i), i);
+          throw fail(tr('core.objectKeyType', { char: describeAt(i) }), i);
         }
         skip();
-        if (i >= n || s.charCodeAt(i) !== 58) throw fail('对象的键 “' + key + '” 后面缺少冒号', ks);
+        if (i >= n || s.charCodeAt(i) !== 58) throw fail(tr('core.objectKeyColon', { key }), ks);
         i++;
         const val = parseValue(depth + 1);
         setKey(obj, key, val);
         skip();
-        if (i >= n) throw fail('对象未闭合，缺少 }', start);
+        if (i >= n) throw fail(tr('core.objectUnclosed'), start);
         const d = s.charCodeAt(i);
         if (d === 44) {
           i++;
@@ -410,7 +415,7 @@
           continue;
         }
         if (d === 125) { i++; return obj; }
-        throw fail('对象中缺少逗号或 }，遇到 ' + describeAt(i), i);
+        throw fail(tr('core.objectNoComma', { char: describeAt(i) }), i);
       }
     }
 
@@ -423,7 +428,7 @@
       while (true) {
         arr.push(parseValue(depth + 1));
         skip();
-        if (i >= n) throw fail('数组未闭合，缺少 ]', start);
+        if (i >= n) throw fail(tr('core.arrayUnclosed'), start);
         const c = s.charCodeAt(i);
         if (c === 44) {
           i++;
@@ -432,7 +437,7 @@
           continue;
         }
         if (c === 93) { i++; return arr; }
-        throw fail('数组中缺少逗号或 ]，遇到 ' + describeAt(i), i);
+        throw fail(tr('core.arrayNoComma', { char: describeAt(i) }), i);
       }
     }
 
@@ -445,7 +450,7 @@
       while (true) {
         arr.push(parseValue(depth + 1));
         skip();
-        if (i >= n) throw fail('元组未闭合，缺少 )', start);
+        if (i >= n) throw fail(tr('core.tupleUnclosed'), start);
         const c = s.charCodeAt(i);
         if (c === 44) {
           i++;
@@ -454,16 +459,16 @@
           continue;
         }
         if (c === 41) { i++; return arr; }
-        throw fail('元组中缺少逗号或 )，遇到 ' + describeAt(i), i);
+        throw fail(tr('core.tupleNoComma', { char: describeAt(i) }), i);
       }
     }
 
     function parseValue(depth) {
       if (depth > LOOSE_MAX_DEPTH) {
-        throw fail('嵌套层数超过上限（' + LOOSE_MAX_DEPTH + ' 层）', i);
+        throw fail(tr('core.tooDeep', { max: LOOSE_MAX_DEPTH }), i);
       }
       skip();
-      if (i >= n) throw fail('内容意外结束', i);
+      if (i >= n) throw fail(tr('core.unexpectedEnd'), i);
       const c = s.charCodeAt(i);
       if (c === 123) return parseObject(depth);
       if (c === 91) return parseArray(depth);
@@ -471,14 +476,14 @@
       if (c === 34 || c === 39) return parseString();
       if (c === 45 || c === 43 || isDigit(c)) return parseNumber();
       if (isIdentStart(c)) return parseWord();
-      throw fail('意外的字符 ' + describeAt(i), i);
+      throw fail(tr('core.unexpectedChar', { char: describeAt(i) }), i);
     }
 
     skip();
-    if (i >= n) throw fail('内容为空', 0);
+    if (i >= n) throw fail(tr('core.empty'), 0);
     const value = parseValue(0);
     skip();
-    if (i < n) throw fail('JSON 结束后还有多余内容 ' + describeAt(i), i);
+    if (i < n) throw fail(tr('core.trailingContent', { char: describeAt(i) }), i);
     return value;
   }
 
@@ -605,7 +610,7 @@
   function unescapeText(text) {
     const s = String(text);
     const t = s.trim();
-    if (!t) throw new Error('内容为空');
+    if (!t) throw new Error(tr('core.empty'));
 
     // 1) 整段是带外层引号的转义字符串：\" 等解码后得到里面的文本
     if (t.indexOf('\\') !== -1 && t.length >= 2 &&
@@ -623,7 +628,7 @@
     } catch (e) {
       try { parseLooseJson(s); structured = true; } catch (e2) { /* 不是结构化文本 */ }
     }
-    if (structured) throw new Error('当前文本已是合法的 JSON / 对象字面量，无需去转义');
+    if (structured) throw new Error(tr('core.unescapeAlreadyStructured'));
 
     // 3) 没有外层引号、但整段是被转义的 JSON：包一层引号交给 JSON.parse 解码
     if (s.indexOf('\\') !== -1) {
@@ -646,7 +651,7 @@
         changed = true;
       }
     }
-    if (!changed) throw new Error('未发现可去除的转义字符（\\"、\\\\ 等）');
+    if (!changed) throw new Error(tr('core.unescapeNoChange'));
     out.push(s.slice(last));
     return { text: out.join(''), changed: true };
   }
@@ -656,8 +661,8 @@
     let s;
     if (op === 'format') s = JSON.stringify(value, null, 2);
     else if (op === 'compact') s = JSON.stringify(value);
-    else throw new Error('未知的 JSON 转换类型：' + op);
-    if (typeof s !== 'string') throw new Error('无法序列化当前 JSON');
+    else throw new Error(tr('core.unknownJsonOp', { op }));
+    if (typeof s !== 'string') throw new Error(tr('core.cannotSerialize'));
     return s;
   }
 
@@ -665,20 +670,20 @@
   function transformRawText(text, op) {
     if (op === 'unicode') {
       const r = unicodeToCnText(text);
-      if (!r.changed) throw new Error('文本中没有可转换的 \\uXXXX 编码');
+      if (!r.changed) throw new Error(tr('core.noUnicodeFound'));
       return r.text;
     }
     if (op === 'unescape') {
       const r = unescapeText(text);
-      if (!r.changed) throw new Error('未发现可去除的转义字符（\\"、\\\\ 等）');
+      if (!r.changed) throw new Error(tr('core.unescapeNoChange'));
       return r.text;
     }
-    throw new Error('未知的文本转换类型：' + op);
+    throw new Error(tr('core.unknownTextOp', { op }));
   }
 
   global.__ICY_CORE__ = {
     K_KV, K_OPEN_OBJ, K_OPEN_ARR, K_CLOSE, K_EMPTY,
-    MAX_VALUE_CHARS, TRUNCATE_SUFFIX, LIMITS,
+    MAX_VALUE_CHARS, get TRUNCATE_SUFFIX() { return truncateSuffix(); }, LIMITS,
     flatten, searchLines, stringifyNode, isTruncated, parseEditedText, parseLooseJson, parseJsonAny, replaceAt,
     unicodeToCnText, unescapeText, transformValue, transformRawText,
   };

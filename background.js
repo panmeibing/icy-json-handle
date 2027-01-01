@@ -5,10 +5,12 @@
 
 let coreLoadError = '';
 try {
-  importScripts('src/core.js');
+  importScripts('src/i18n.js', 'src/core.js');
 } catch (e) {
   coreLoadError = String((e && e.message) || e);
 }
+const I18N = (typeof self !== 'undefined' && self.__ICY_I18N__) || null;
+const tr = (key, vars) => (I18N ? I18N.t(key, vars) : key);
 const CORE = (typeof self !== 'undefined' && self.__ICY_CORE__) || null;
 
 // 点击工具栏图标：打开一个独立的解析窗口（不依赖浏览器标签页，多开即可并排对比 JSON）
@@ -63,6 +65,7 @@ function flattenWithTiming(value) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string' || msg.type.indexOf('icy-') !== 0) return;
+  if (msg.locale && I18N) I18N.setLocale(msg.locale);
   const tabId = sender && sender.tab ? sender.tab.id : 0;
 
   if (msg.type === 'icy-ping') {
@@ -73,7 +76,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // content.js 确认是 JSON 页面后，才按需注入查看器与样式（普通网页不加载 viewer）
   if (msg.type === 'icy-inject') {
     const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
-    if (tabId < 0) { sendResponse({ ok: false, error: '拿不到标签页 ID' }); return; }
+    if (tabId < 0) { sendResponse({ ok: false, error: tr('bg.noTabId') }); return; }
     // 优先按消息来源的具体文档注入：从新标签页（chrome://newtab）打开链接时，
     // 目标页可能先在后台预渲染/预加载，此时按 tabId 注入会命中仍停在 chrome://newtab 的旧文档，
     // 被 Chrome 拒绝（Cannot access a chrome:// URL）；带上 documentId 则始终注入到发消息的 JSON 文档。
@@ -93,7 +96,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     const injectScripts = async (target) => {
       // 分两次注入，确保 core.js 一定先于 viewer.js 执行
       await callApi((cb) => chrome.scripting.executeScript(
-        { target, files: ['src/core.js'] }, cb));
+        { target, files: ['src/i18n.js', 'src/core.js'] }, cb));
       await callApi((cb) => chrome.scripting.executeScript(
         { target, files: ['content/viewer.js'] }, cb));
     };
@@ -127,7 +130,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'icy-parse') {
     if (!CORE) {
-      sendResponse({ type: 'error', message: 'background: core.js 加载失败 ' + coreLoadError });
+      sendResponse({ type: 'error', message: tr('bg.coreLoadFailed', { msg: coreLoadError }) });
       return;
     }
     try {
@@ -168,11 +171,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'icy-transform') {
     try {
-      if (!CORE) throw new Error('core.js 加载失败 ' + coreLoadError);
+      if (!CORE) throw new Error(tr('bg.coreLoadFailedShort', { msg: coreLoadError }));
       let text;
       if (msg.op === 'format' || msg.op === 'compact') {
         const doc = docCache.get(tabId);
-        if (!doc) throw new Error('后台缓存已失效，请重新打开页面');
+        if (!doc) throw new Error(tr('bg.cacheExpired'));
         text = CORE.transformValue(doc.root, msg.op);
       } else {
         text = CORE.transformRawText(msg.text == null ? '' : msg.text, msg.op);
@@ -190,7 +193,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'icy-replace') {
     const doc = docCache.get(tabId);
     if (!CORE || !doc) {
-      sendResponse({ type: 'replace-result', id: msg.id, ok: false, message: '后台缓存已失效，请重新打开页面' });
+      sendResponse({ type: 'replace-result', id: msg.id, ok: false, message: tr('bg.cacheExpired') });
       return;
     }
     try {

@@ -1,7 +1,7 @@
 # Icy JSON Handle 隐私政策 / Privacy Policy
 
 **生效日期 / Effective date:** 2026-12-22  
-**适用版本 / Applies to:** Icy JSON Handle 1.2.0 及以后版本\
+**适用版本 / Applies to:** Icy JSON Handle 1.3.0 及以后版本\
 **开发者 / Developer:** Icy JSON Handle（独立开发者 / independent developer）  
 **联系方式 / Contact:** [GitHub Issues](https://github.com/panmeibing/icy-json-handle/issues)
 
@@ -35,7 +35,7 @@
 
 - 扩展不会向开发者或任何第三方服务器发送数据。
 - 扩展仅在以下两种情况下发起请求，且均由浏览器直接完成：
-  1. 读取**扩展安装包内**的本地脚本文件（`src/core.js`、`src/worker.js`），用于在本机创建解析用 Web Worker，不涉及任何外部网络；
+  1. 读取**扩展安装包内**的本地脚本文件（`src/i18n.js`、`src/core.js`、`src/worker.js`），用于在本机创建解析用 Web Worker，不涉及任何外部网络；
   2. 当你在独立窗口中**主动输入一个 http/https URL** 并点击「加载 URL」时，浏览器直接请求该地址并把响应文本显示在查看器中。该请求不经过开发者服务器，扩展也不会将该地址用于其他目的。
 - 扩展不会在后台自动访问任何网站。
 
@@ -44,7 +44,7 @@
 | 权限 | 用途 |
 |---|---|
 | `host_permissions: <all_urls>` | 仅用于在页面加载伊始（`document_start`）运行一个轻量内容脚本，检查页面 `document.contentType` 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。 |
-| `scripting` | 确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 `content/viewer.css`、`src/core.js` 与 `content/viewer.js`，用于渲染树形界面。不加载任何远程代码。 |
+| `scripting` | 确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 `content/viewer.css`、`src/i18n.js`、`src/core.js` 与 `content/viewer.js`，用于渲染树形界面。不加载任何远程代码。 |
 | `web_accessible_resources`（`content/worker-host.html`） | 扩展源上的 Worker 桥接页：内容脚本把它作为隐藏 iframe 嵌入 JSON 页面，在扩展源内加载同包脚本创建解析用 Web Worker，避免页面 CSP 拦截 Worker 并在扩展错误页产生报错（不发起任何外部请求）。 |
 
 扩展没有申请 `tabs`、`cookies`、`webRequest`、`downloads`、`history`、`bookmarks`、`management` 等任何额外权限。
@@ -110,7 +110,7 @@ The extension's single purpose is to view, search, collapse, copy, and edit JSON
 
 - The extension sends no data to the developer or any third-party server.
 - Requests are made only in the following two cases, both directly by your browser:
-  1. Reading **bundled local scripts** (`src/core.js`, `src/worker.js`) from the extension package to build an on-device Web Worker for parsing. No external network is involved.
+  1. Reading **bundled local scripts** (`src/i18n.js`, `src/core.js`, `src/worker.js`) from the extension package to build an on-device Web Worker for parsing. No external network is involved.
   2. When you **explicitly enter an http/https URL** in the popup window and click "Load URL", the browser requests that address directly and shows the response in the viewer. This request does not pass through the developer's servers, and the address is not used for any other purpose.
 - The extension never accesses websites automatically in the background.
 
@@ -119,7 +119,7 @@ The extension's single purpose is to view, search, collapse, copy, and edit JSON
 | Permission | Why it is needed |
 |---|---|
 | `host_permissions: <all_urls>` | Used solely to run a tiny content script at `document_start` that checks whether `document.contentType` is JSON. On non-JSON pages no page content is read and no viewer is injected. |
-| `scripting` | After confirming a page is JSON, injects the bundled `content/viewer.css`, `src/core.js`, and `content/viewer.js` into that tab on demand to render the tree UI. No remote code is loaded. |
+| `scripting` | After confirming a page is JSON, injects the bundled `content/viewer.css`, `src/i18n.js`, `src/core.js`, and `content/viewer.js` into that tab on demand to render the tree UI. No remote code is loaded. |
 | `web_accessible_resources` (`content/worker-host.html`) | An extension-origin worker bridge page: the content script embeds it as a hidden iframe on JSON pages and creates the parsing Web Worker from bundled scripts inside the extension origin, so page CSP cannot block the Worker or leave CSP errors in the extension's error page (no external requests). |
 
 The extension does not request `tabs`, `cookies`, `webRequest`, `downloads`, `history`, `bookmarks`, `management`, or any other permission.

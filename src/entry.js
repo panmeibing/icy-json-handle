@@ -5,26 +5,39 @@
 (() => {
   'use strict';
 
+  const I18N = window.__ICY_I18N__;
+  if (!I18N) throw new Error('[Icy JSON] src/i18n.js 需先于 src/entry.js 加载');
+  const tr = (k, vars) => I18N.t(k, vars);
+
   const CORE = window.__ICY_CORE__;
   const LIMITS = CORE && CORE.LIMITS;
   if (!LIMITS) throw new Error('[Icy JSON] src/core.js 需先于 src/entry.js 加载');
 
   const WEB = document.body.getAttribute('data-entry-mode') === 'web';
-  const MODE = WEB
-    ? {
-      label: '网页版',
-      coreMissingMsg: '解析核心未加载，请刷新页面重试',
-      viewerMissingMsg: '查看器脚本未加载成功，请刷新页面重试。',
-      urlFailHint: (m) => /^HTTP \d+/.test(m)
-        ? ''
-        : '（请确认地址可访问；跨域地址需要目标服务器允许 CORS，可先下载 JSON 文件再拖入）',
-    }
-    : {
-      label: '独立窗口',
-      coreMissingMsg: '解析核心未加载，请重新打开窗口',
-      viewerMissingMsg: '查看器脚本未加载成功，请重新打开窗口。',
-      urlFailHint: (m) => /^HTTP \d+/.test(m) ? '' : '（请确认地址可访问，并检查网络连接）',
-    };
+  const modeLabel = () => tr(WEB ? 'common.webVersion' : 'common.standaloneWindow');
+  const coreMissingMsg = () => tr(WEB ? 'entry.coreMissingWeb' : 'entry.coreMissingStandalone');
+  const viewerMissingMsg = () => tr(WEB ? 'entry.viewerMissingWeb' : 'entry.viewerMissingStandalone');
+  const urlFailHint = (m) => (/^HTTP \d+/.test(m)
+    ? ''
+    : tr(WEB ? 'entry.urlFailHintWeb' : 'entry.urlFailHintStandalone'));
+
+  // 按浏览器语言本地化入口页静态文案（HTML 中带 data-i18n* 属性的节点）
+  function localizeStatic() {
+    document.documentElement.lang = I18N.locale === 'zh' ? 'zh-CN' : 'en';
+    const each = (sel, fn) => Array.prototype.forEach.call(document.querySelectorAll(sel), fn);
+    each('[data-i18n]', (el) => { el.textContent = tr(el.getAttribute('data-i18n')); });
+    each('[data-i18n-title]', (el) => { el.title = tr(el.getAttribute('data-i18n-title')); });
+    each('[data-i18n-placeholder]', (el) => {
+      el.setAttribute('placeholder', tr(el.getAttribute('data-i18n-placeholder')));
+    });
+    each('[data-i18n-aria-label]', (el) => {
+      el.setAttribute('aria-label', tr(el.getAttribute('data-i18n-aria-label')));
+    });
+    each('meta[data-i18n-content]', (el) => {
+      el.setAttribute('content', tr(el.getAttribute('data-i18n-content')));
+    });
+  }
+  localizeStatic();
 
   const byId = (id) => document.getElementById(id);
   const card = byId('sa-card');
@@ -46,10 +59,15 @@
   ];
   const toolBtns = TOOL_BINDINGS.map(([id]) => byId(id)).filter(Boolean);
   const TX_OPS = {
-    format: { label: '格式化' },
-    compact: { label: '压缩' },
-    unescape: { label: '去转义' },
-    unicode: { label: 'Unicode转中文' },
+    format: { label: tr('tool.format') },
+    compact: { label: tr('tool.compact') },
+    unescape: { label: tr('tool.unescape') },
+    unicode: { label: tr('tool.unicode') },
+  };
+  const SOURCE_KEYS = {
+    paste: 'entry.sourcePaste',
+    drop: 'entry.sourceDrop',
+    transform: 'entry.sourceTransform',
   };
 
   // Worker 与 core.js 始终同目录：从 core.js 的 <script src> 推导 worker.js 的绝对地址，
@@ -95,7 +113,7 @@
     pendingPreview = '';
     input.readOnly = false;
     input.classList.remove('sa-preview');
-    goBtn.textContent = '查看 JSON';
+    goBtn.textContent = tr('entry.viewJson');
     msgEl.classList.remove('sa-info');
     msgEl.textContent = '';
   };
@@ -115,11 +133,10 @@
     const rest = text.length - cut;
     return {
       shown: cut,
-      value: text.slice(0, cut) +
-        '\n\n…… 为了避免卡顿，剩余 ' + fmtSize(rest) + ' 的数据不显示（点击「查看 JSON」仍会解析完整内容）……',
+      value: text.slice(0, cut) + tr('entry.previewTail', { size: fmtSize(rest) }),
     };
   };
-  const acceptLargeText = (text, source) => {
+  const acceptLargeText = (text, sourceKey) => {
     pendingText = text;
     const pv = buildPreview(text);
     pendingPreview = pv.value;
@@ -130,9 +147,11 @@
     input.scrollTop = 0;
     input.scrollLeft = 0;
     const size = fmtSize(text.length);
-    setInfo('已接收 ' + size + ' 大段' + source + '文本：输入框仅只读预览前 ' + fmtSize(pv.shown) +
-      '（完整内容保存在内存中）；点击「查看 JSON」或按 Ctrl/⌘ + Enter 解析完整内容，或点「清空」重新输入。');
-    goBtn.textContent = '查看 JSON（' + size + '）';
+    setInfo(tr('entry.largeInfo', {
+      size, source: tr(SOURCE_KEYS[sourceKey] || 'entry.sourcePaste'),
+      shown: fmtSize(pv.shown),
+    }));
+    goBtn.textContent = tr('entry.viewJsonWithSize', { size });
     scheduleSave();
     return pv;
   };
@@ -155,7 +174,7 @@
     }
     for (const p of txPending.values()) {
       clearTimeout(p.timer);
-      try { p.reject(new Error('文本转换已取消')); } catch (e) { /* 忽略 */ }
+      try { p.reject(new Error(tr('entry.txCancelled'))); } catch (e) { /* 忽略 */ }
     }
     txPending.clear();
   }
@@ -173,10 +192,10 @@
         txPending.delete(m.id);
         clearTimeout(p.timer);
         if (m.ok) p.resolve({ text: m.text, ms: m.ms, loose: !!m.loose });
-        else p.reject(new Error(m.message || '转换失败'));
+        else p.reject(new Error(m.message || tr('common.transformFailed')));
       };
       w.onerror = (ev) => {
-        const err = new Error('文本转换 Worker 出错：' + ((ev && ev.message) || '未知错误'));
+        const err = new Error(tr('entry.txWorkerError', { msg: (ev && ev.message) || tr('common.unknownError') }));
         const items = Array.from(txPending.values());
         txPending.clear();
         for (const p of items) {
@@ -204,12 +223,12 @@
         const p = txPending.get(id);
         if (!p) return;
         txPending.delete(id);
-        reject(new Error('文本转换超时（文本过大或过于复杂），已取消'));
+        reject(new Error(tr('entry.txTimeout')));
         disposeTxWorker();
       }, 30000);
       txPending.set(id, { resolve, reject, timer });
       try {
-        w.postMessage({ type: 'transform-text', id, op, text });
+        w.postMessage({ type: 'transform-text', id, op, text, locale: I18N.locale });
       } catch (e) {
         txPending.delete(id);
         clearTimeout(timer);
@@ -221,7 +240,7 @@
   // 返回 { text, loose }：标准 JSON 先走原生 JSON.parse，失败再尝试宽松解析
   // （Python 对象里的单引号 / None / True / False、未加引号的键、尾逗号、注释等）
   function transformSync(text, op) {
-    if (!CORE) throw new Error(MODE.coreMissingMsg);
+    if (!CORE) throw new Error(coreMissingMsg());
     if (op === 'format' || op === 'compact') {
       let parsed;
       try {
@@ -229,7 +248,7 @@
           ? CORE.parseJsonAny(text)
           : { value: JSON.parse(text), loose: false };
       } catch (e) {
-        throw new Error('JSON 格式错误：' + ((e && e.message) || e));
+        throw new Error(tr('common.jsonFormatError', { msg: (e && e.message) || e }));
       }
       return { text: CORE.transformValue(parsed.value, op), loose: !!parsed.loose };
     }
@@ -251,9 +270,8 @@
 
   function applyTransformed(text, note) {
     if (text.length > LARGE_TEXT_LIMIT) {
-      const pv = acceptLargeText(text, '转换');
-      setInfo(note + '；结果较大，输入框仅只读预览前 ' + fmtSize(pv.shown) +
-        '（完整内容保存在内存中）；点击「查看 JSON」或按 Ctrl/⌘ + Enter 解析完整内容。');
+      const pv = acceptLargeText(text, 'transform');
+      setInfo(tr('entry.txLargeInfo', { note, shown: fmtSize(pv.shown) }));
     } else {
       resetInputState();
       input.value = text;
@@ -271,17 +289,17 @@
     if (!info || transforming || busy) return;
     const raw = pendingText != null ? pendingText : input.value;
     if (!raw.trim()) {
-      setMsg('内容为空：请先粘贴 JSON 文本、选择文件或加载 URL。');
+      setMsg(tr('entry.emptyTransform'));
       input.focus();
       return;
     }
     const inBytes = byteSize(raw);
     if (inBytes > TX_MAX_BYTES) {
-      setMsg('文本 ' + fmtSize(inBytes) + '，为免卡顿不支持文本转换（上限 5 MB）');
+      setMsg(tr('entry.tooLargeTransform', { size: fmtSize(inBytes) }));
       return;
     }
     setTransformBusy(true);
-    setInfo('正在' + info.label + '…');
+    setInfo(tr('tool.progress.' + op));
     const t0 = performance.now();
     try {
       let result = null;
@@ -308,8 +326,8 @@
           if (inBytes > TX_MAIN_MAX_BYTES) {
             const wm = (workerErr && workerErr.message) || '';
             throw new Error(wm === 'WORKER_UNAVAILABLE'
-              ? '当前环境未启用 Worker，超过 1 MB 的文本不支持文本转换'
-              : (wm || '文本转换失败'));
+              ? tr('entry.noWorker1MB')
+              : (wm || tr('common.transformFailed')));
           }
           // Worker 不可用或出错：1 MB 以内退回主线程，避免功能不可用
           await new Promise((resolve) => setTimeout(resolve, 0));
@@ -319,11 +337,12 @@
           ms = performance.now() - t0;
         }
       }
-      if (typeof result !== 'string') throw new Error(info.label + '失败：未返回结果');
+      if (typeof result !== 'string') throw new Error(tr('entry.txNoResult', { label: info.label }));
       const outBytes = byteSize(result);
-      const note = info.label + '完成：' + fmtSize(inBytes) + ' → ' + fmtSize(outBytes) +
-        ' · 用时 ' + Math.max(0, Math.round(ms)) + ' ms' +
-        (loose ? '（已按宽松 JSON 解析，输出为标准 JSON）' : '');
+      const note = tr('entry.txDone', {
+        label: info.label, inSize: fmtSize(inBytes), outSize: fmtSize(outBytes),
+        ms: Math.max(0, Math.round(ms)), loose: loose ? tr('entry.txDoneLoose') : '',
+      });
       applyTransformed(result, note);
     } catch (e) {
       setMsg(String((e && e.message) || e));
@@ -341,8 +360,10 @@
     if (clearBtn) clearBtn.disabled = disabled;
     if (copyBtn) copyBtn.disabled = disabled;
     for (const btn of toolBtns) btn.disabled = disabled;
-    goBtn.textContent = b ? (label || '处理中…')
-      : (pendingText != null ? '查看 JSON（' + fmtSize(pendingText.length) + '）' : '查看 JSON');
+    goBtn.textContent = b ? (label || tr('common.processing'))
+      : (pendingText != null
+        ? tr('entry.viewJsonWithSize', { size: fmtSize(pendingText.length) })
+        : tr('entry.viewJson'));
   };
 
   // ---- 入口页一键复制：把当前全文写入剪贴板（只读预览态取内存中的完整原文，而非截断预览）----
@@ -350,15 +371,15 @@
   let copyFlashTimer = 0;
   function resetCopyFlash() {
     if (copyFlashTimer) { clearTimeout(copyFlashTimer); copyFlashTimer = 0; }
-    if (copyBtn && !copying) copyBtn.textContent = '复制';
+    if (copyBtn && !copying) copyBtn.textContent = tr('common.copy');
   }
   function flashCopied() {
     if (!copyBtn) return;
     if (copyFlashTimer) clearTimeout(copyFlashTimer);
-    copyBtn.textContent = '已复制';
+    copyBtn.textContent = tr('common.copied');
     copyFlashTimer = setTimeout(() => {
       copyFlashTimer = 0;
-      if (copyBtn) copyBtn.textContent = '复制';
+      if (copyBtn) copyBtn.textContent = tr('common.copy');
     }, 1400);
   }
   // 非安全上下文（如 http 站点）没有 navigator.clipboard，退回临时 textarea + execCommand
@@ -376,14 +397,14 @@
     } finally {
       document.body.removeChild(ta);
     }
-    if (!ok) throw new Error('浏览器未允许写入剪贴板');
+    if (!ok) throw new Error(tr('common.clipboardDenied'));
   }
   async function copyCurrentText() {
     if (copying || busy || transforming) return;
     const full = pendingText != null;
     const raw = full ? pendingText : input.value;
     if (!raw || !raw.trim()) {
-      setMsg('内容为空：没有可复制的 JSON 文本。');
+      setMsg(tr('entry.copyEmpty'));
       input.focus();
       return;
     }
@@ -399,10 +420,12 @@
       } else {
         fallbackCopy(raw);
       }
-      setInfo('已复制 ' + fmtSize(raw.length) + (full ? ' 完整内容（非预览）' : '') + ' 到剪贴板。');
+      setInfo(tr('entry.copyDone', {
+        size: fmtSize(raw.length), full: full ? tr('entry.copyDoneFull') : '',
+      }));
       flashCopied();
     } catch (e) {
-      setMsg('复制失败：' + ((e && e.message) || e) + '（也可在输入框内按 Ctrl/⌘ + A 全选后手动复制）');
+      setMsg(tr('entry.copyFailed', { msg: (e && e.message) || e }));
     } finally {
       copying = false;
       if (copyBtn) copyBtn.disabled = busy || transforming;
@@ -454,9 +477,8 @@
       try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
       input.scrollTop = 0;
       input.scrollLeft = 0;
-      goBtn.textContent = '查看 JSON（' + fmtSize(raw.length) + '）';
-      setInfo('已返回输入页：完整文本 ' + fmtSize(raw.length) + ' 保存在内存中，输入框仅只读预览前 ' +
-        fmtSize(pv.shown) + '；可继续格式化 / 压缩 / 复制，或再次点「查看 JSON」。');
+      goBtn.textContent = tr('entry.viewJsonWithSize', { size: fmtSize(raw.length) });
+      setInfo(tr('entry.backLargeInfo', { size: fmtSize(raw.length), shown: fmtSize(pv.shown) }));
     } else {
       resetInputState();
       input.value = raw;
@@ -473,7 +495,7 @@
   // 大文本不重复解析，直接交给 Worker（解析失败会在 viewer 的原始文本页提示）。
   function mountViewer(text, label, opts) {
     const V = window.__ICY_VIEWER__;
-    if (!V || !V.mount) { setMsg(MODE.viewerMissingMsg); return false; }
+    if (!V || !V.mount) { setMsg(viewerMissingMsg()); return false; }
     disposeTxWorker();
     captureEntryDom();
     const mountOpts = Object.assign({
@@ -481,7 +503,7 @@
     }, opts || {});
     // 网页版：查看器里修改 / 撤销 / 重新载入文档后，把最新全文写回本地记住的内容
     if (persist) mountOpts.onDocChange = (latest) => { persistNow(latest); };
-    V.mount(text, label || MODE.label, mountOpts);
+    V.mount(text, label || modeLabel(), mountOpts);
     persistNow(text);   // 记住本次查看的内容（网页版；独立窗口为空操作）
     return true;
   }
@@ -494,14 +516,14 @@
     try {
       return mountViewer(text, label, opts);
     } catch (e) {
-      setMsg('打开失败：' + ((e && e.message) || e));
+      setMsg(tr('entry.openFailed', { msg: (e && e.message) || e }));
       return false;
     }
   }
 
   function mountText(raw, label) {
     const text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '');
-    if (!text.trim()) { setMsg('内容为空：请粘贴 JSON 文本、选择文件或加载 URL。'); return false; }
+    if (!text.trim()) { setMsg(tr('entry.emptyView')); return false; }
     if (text.length <= PRE_VALIDATE_MAX) {
       const canLoose = !!(CORE && CORE.parseJsonAny);
       const syncLoose = canLoose && text.length <= TX_SYNC_MAX_BYTES;
@@ -511,14 +533,14 @@
         JSON.parse(text);
         valid = true;
       } catch (e) {
-        parseErr = new Error('JSON 格式错误：' + ((e && e.message) || e));
+        parseErr = new Error(tr('common.jsonFormatError', { msg: (e && e.message) || e }));
       }
       if (!valid && syncLoose) {
         try {
           CORE.parseJsonAny(text);
           valid = true;
         } catch (e) {
-          parseErr = new Error((e && e.message) || e);
+          parseErr = new Error(tr('common.jsonFormatError', { msg: (e && e.message) || e }));
         }
       }
       if (!valid) {
@@ -539,7 +561,7 @@
           return mountViewerOrReport(text, label);
         }
         const msg = (parseErr && parseErr.message) || String(parseErr || '');
-        setMsg(msg.indexOf('JSON 格式错误') === 0 ? msg : 'JSON 格式错误：' + msg);
+        setMsg(msg);
         return false;
       }
     }
@@ -550,22 +572,22 @@
     if (busy || transforming) return;
     setMsg('');
     const raw = pendingText != null ? pendingText : input.value;
-    if (mountText(raw, '粘贴的 JSON')) { pendingText = null; pendingPreview = ''; }
+    if (mountText(raw, tr('entry.labelPasted'))) { pendingText = null; pendingPreview = ''; }
   }
 
   function readFile(file) {
     if (!file || busy || transforming) return;
     clearPending();
     setMsg('');
-    setBusy(true, '读取文件…');
+    setBusy(true, tr('entry.readingFile'));
     const reader = new FileReader();
     reader.onload = () => {
       setBusy(false);
-      mountText(String(reader.result || ''), file.name || '本地文件');
+      mountText(String(reader.result || ''), file.name || tr('entry.labelLocalFile'));
     };
     reader.onerror = () => {
       setBusy(false);
-      setMsg('读取文件失败：' + ((reader.error && reader.error.message) || '未知错误'));
+      setMsg(tr('entry.readFileFailed', { msg: (reader.error && reader.error.message) || tr('common.unknownError') }));
     };
     reader.readAsText(file);
   }
@@ -573,20 +595,20 @@
   function loadUrl() {
     if (busy || transforming) return;
     const raw = urlInput.value.trim();
-    if (!raw) { setMsg('请输入 JSON URL。'); urlInput.focus(); return; }
+    if (!raw) { setMsg(tr('entry.pleaseEnterUrl')); urlInput.focus(); return; }
     let u;
-    try { u = new URL(raw); } catch (e) { setMsg('URL 格式不正确。'); return; }
+    try { u = new URL(raw); } catch (e) { setMsg(tr('entry.invalidUrl')); return; }
     if (!/^https?:$/.test(u.protocol)) {
-      setMsg('仅支持 http / https 链接；本地文件请用「选择文件」。');
+      setMsg(tr('entry.onlyHttp'));
       return;
     }
     if (location.protocol === 'https:' && u.protocol === 'http:') {
-      setMsg('当前页面是 HTTPS，无法加载 HTTP 链接（浏览器混合内容限制）；请改用 HTTPS 地址。');
+      setMsg(tr('entry.httpsNoHttp'));
       return;
     }
     setMsg('');
     clearPending();
-    setBusy(true, '加载 URL…');
+    setBusy(true, tr('entry.loadingUrl'));
     fetch(u.href, { cache: 'no-store' })
       .then((resp) => {
         if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + resp.statusText);
@@ -600,7 +622,7 @@
         const looksJson = c === '{' || c === '[' || c === '"' || c === "'" ||
           /^(-?\d|true\b|false\b|null\b|None\b|True\b|False\b)/.test(t);
         if (!looksJson) {
-          setMsg('该 URL 返回的内容看起来不是 JSON（请检查链接是否指向 API / JSON 文件）。');
+          setMsg(tr('entry.notJsonContent'));
           return;
         }
         mountText(text, u.href);
@@ -608,7 +630,7 @@
       .catch((e) => {
         setBusy(false);
         const m = String((e && e.message) || e);
-        setMsg('加载 URL 失败：' + m + MODE.urlFailHint(m));
+        setMsg(tr('entry.urlLoadFailed', { msg: m, hint: urlFailHint(m) }));
       });
   }
 
@@ -640,7 +662,7 @@
     if (!cd) return;
     let text = '';
     try { text = cd.getData('text/plain') || ''; } catch (err) { return; }
-    if (text.length > LARGE_TEXT_LIMIT) { e.preventDefault(); acceptLargeText(text, '粘贴'); return; }
+    if (text.length > LARGE_TEXT_LIMIT) { e.preventDefault(); acceptLargeText(text, 'paste'); return; }
     if (pendingText != null) {
       // 预览态下粘贴小文本：替换整段预览，避免小文本插进只读预览里
       e.preventDefault();
@@ -658,7 +680,7 @@
   // 同时兜底：若有粘贴路径没被上方 paste 拦截（如中键粘贴 / 自动填充 / 撤销），
   // 文本落入输入框后立刻转为「内存 + 64 KB 预览」，避免后续滚动与编辑持续卡顿。
   input.addEventListener('input', () => {
-    if (input.value.length > LARGE_TEXT_LIMIT) { acceptLargeText(input.value, '粘贴'); return; }
+    if (input.value.length > LARGE_TEXT_LIMIT) { acceptLargeText(input.value, 'paste'); return; }
     if (pendingText != null) {
       // 预览态只读输入框仍收到 input（如自动填充 / 撤销 / 脚本赋值）：不能把截断预览当成完整内容，
       // 保留内存中的 pendingText 并恢复只读预览，避免全文被静默丢弃；要重输请点「清空」或粘贴新文本
@@ -714,7 +736,7 @@
     const t = dt.getData('text/plain');
     if (t && t.trim()) {
       if (t.length > LARGE_TEXT_LIMIT) {
-        acceptLargeText(t, '拖入');
+        acceptLargeText(t, 'drop');
         input.focus();
         input.scrollTop = 0;
         return;
@@ -723,45 +745,45 @@
       input.value = t;
       input.focus();
       scheduleSave();
-      setMsg('已填入拖入的文本，按「查看 JSON」或 Ctrl/⌘ + Enter 解析。');
+      setMsg(tr('entry.droppedText'));
     }
   });
 
   // ---- 帮助弹层：收纳原本放在页脚的长段提示，并集中列出输入页 / 查看器快捷键 ----
   // 内容随入口模式（网页版 / 独立窗口）区分；弹层由脚本创建，随 body 一起在进入查看器时保留、返回时恢复。
-  const HELP_TIPS = WEB ? [
-    '解析在 Web Worker 中完成，百万级大 JSON 也不阻塞页面。',
-    '支持宽松格式：Python 对象中的单引号、None / True / False、未加引号的键、尾逗号、注释等会自动转为标准 JSON，标准 JSON 仍走原生解析。',
-    '网页版会在本机浏览器保存上次输入的文本（≤ 32 MB），刷新或重新打开页面时自动恢复；点「清空」可一并清除。',
-    '所有数据只在本地处理，不会上传服务器。',
-    '加载远程 URL 受浏览器跨域（CORS）限制，目标地址需允许跨域访问，或先下载 JSON 文件再拖入。',
+  const HELP_TIPS = (WEB ? [
+    'help.tipWebWorker',
+    'help.tipLoose',
+    'help.tipWebSave',
+    'help.tipLocal',
+    'help.tipCors',
   ] : [
-    '解析在 Worker 中完成，百万级大 JSON 也不阻塞窗口。',
-    '支持宽松格式：Python 对象中的单引号、None / True / False、未加引号的键、尾逗号、注释等会自动转为标准 JSON，标准 JSON 仍走原生解析。',
-    '独立窗口不会保存上次的文本，关闭窗口即释放内存；需要留存请先复制或下载。',
-    '再次点击工具栏图标可打开新的独立窗口，多开几个窗口即可并排对比 JSON。',
-  ];
+    'help.tipStandaloneWorker',
+    'help.tipLoose',
+    'help.tipStandaloneNoSave',
+    'help.tipStandaloneMulti',
+  ]).map((k) => tr(k));
   const HELP_KEY_GROUPS = [
     {
-      title: '输入页',
+      title: tr('help.groupEntry'),
       rows: [
-        ['<kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd>', '查看 JSON'],
-        ['<kbd>Enter</kbd>（URL 输入框）', '加载 URL'],
+        ['<kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd>', tr('help.k.viewJson')],
+        ['<kbd>Enter</kbd>' + tr('help.inUrlField'), tr('help.k.loadUrl')],
       ],
     },
     {
-      title: '查看器',
+      title: tr('help.groupViewer'),
       rows: [
-        ['<kbd>/</kbd>', '聚焦搜索框'],
-        ['<kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd>', '搜索框内跳到下一个 / 上一个匹配'],
-        ['<kbd>↑</kbd> / <kbd>↓</kbd>', '上移 / 下移选中行'],
-        ['<kbd>←</kbd> / <kbd>→</kbd>', '折叠 / 展开；折叠时跳到父节点，展开时进入子节点'],
-        ['<kbd>Enter</kbd> / <kbd>Space</kbd>', '折叠或展开当前容器'],
-        ['<kbd>Home</kbd> / <kbd>End</kbd>', '跳到首行 / 末行'],
-        ['<kbd>PageUp</kbd> / <kbd>PageDown</kbd>', '上翻 / 下翻一页'],
-        ['<kbd>Alt</kbd> + <kbd>←</kbd>', '返回输入页'],
-        ['<kbd>?</kbd>', '打开快捷键帮助（查看器内）'],
-        ['<kbd>Esc</kbd>', '关闭弹层；在搜索框内清空搜索'],
+        ['<kbd>/</kbd>', tr('help.k.focusSearch')],
+        ['<kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd>', tr('help.k.prevNext')],
+        ['<kbd>↑</kbd> / <kbd>↓</kbd>', tr('help.k.move')],
+        ['<kbd>←</kbd> / <kbd>→</kbd>', tr('help.k.leftRight')],
+        ['<kbd>Enter</kbd> / <kbd>Space</kbd>', tr('help.k.toggle')],
+        ['<kbd>Home</kbd> / <kbd>End</kbd>', tr('help.k.homeEnd')],
+        ['<kbd>PageUp</kbd> / <kbd>PageDown</kbd>', tr('help.k.page')],
+        ['<kbd>Alt</kbd> + <kbd>←</kbd>', tr('help.k.backEntry')],
+        ['<kbd>?</kbd>', tr('help.k.helpEntry')],
+        ['<kbd>Esc</kbd>', tr('help.k.esc')],
       ],
     },
   ];
@@ -783,12 +805,12 @@
     overlay.innerHTML = `
       <div class="sa-help" id="sa-help-box" role="dialog" aria-modal="true" aria-labelledby="sa-help-title">
         <div class="sa-help-head">
-          <h2 id="sa-help-title">使用帮助</h2>
-          <button type="button" class="sa-help-close" id="sa-help-close" title="关闭 (Esc)" aria-label="关闭">✕</button>
+          <h2 id="sa-help-title">${tr('help.dialogTitle')}</h2>
+          <button type="button" class="sa-help-close" id="sa-help-close" title="${tr('help.closeEsc')}" aria-label="${tr('help.close')}">✕</button>
         </div>
         <div class="sa-help-body">
           <section class="sa-help-sec">
-            <h3>使用提示</h3>
+            <h3>${tr('help.tipsTitle')}</h3>
             <ul class="sa-help-tips">${tipsHtml}</ul>
           </section>
           ${keysHtml}
@@ -998,16 +1020,15 @@
       try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
       input.scrollTop = 0;
       input.scrollLeft = 0;
-      goBtn.textContent = '查看 JSON（' + fmtSize(text.length) + '）';
-      setInfo('已恢复上次的内容 ' + fmtSize(text.length) + '：输入框仅只读预览前 ' + fmtSize(pv.shown) +
-        '（完整内容保存在内存中）；点「查看 JSON」解析完整内容，或点「清空」丢弃。');
+      goBtn.textContent = tr('entry.viewJsonWithSize', { size: fmtSize(text.length) });
+      setInfo(tr('entry.restoredLarge', { size: fmtSize(text.length), shown: fmtSize(pv.shown) }));
     } else {
       resetInputState();
       input.value = text;
       input.scrollTop = 0;
       input.scrollLeft = 0;
       try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
-      setInfo('已恢复上次的内容 ' + fmtSize(text.length) + '；点「清空」可丢弃。');
+      setInfo(tr('entry.restored', { size: fmtSize(text.length) }));
     }
   }
 

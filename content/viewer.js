@@ -20,15 +20,18 @@
   // 大文本 / 文本工具阈值统一取自 core.js（与入口页共用同一份定义）
   const LIMITS = window.__ICY_CORE__ && window.__ICY_CORE__.LIMITS;
   if (!LIMITS) throw new Error('[Icy JSON] src/core.js 需先于 content/viewer.js 加载');
+  const I18N = window.__ICY_I18N__;
+  if (!I18N) throw new Error('[Icy JSON] src/i18n.js 需先于 content/viewer.js 加载');
+  const tr = (k, vars) => I18N.t(k, vars);
   const TX_MAX_BYTES = LIMITS.TX_MAX_BYTES;
   const TX_MAIN_MAX_BYTES = LIMITS.TX_MAIN_MAX_BYTES;
   const TX_PREVIEW_CHARS = LIMITS.TX_PREVIEW_CHARS;
   const PANEL_VALUE_PREVIEW = LIMITS.PANEL_VALUE_PREVIEW;
   const TX_OPS = {
-    format: { label: '格式化', file: 'pretty' },
-    compact: { label: '压缩', file: 'compact' },
-    unescape: { label: '去转义', file: 'unescaped', raw: true },
-    unicode: { label: 'Unicode转中文', file: 'unicode', raw: true },
+    format: { label: tr('tool.format'), file: 'pretty' },
+    compact: { label: tr('tool.compact'), file: 'compact' },
+    unescape: { label: tr('tool.unescape'), file: 'unescaped', raw: true },
+    unicode: { label: tr('tool.unicode'), file: 'unicode', raw: true },
   };
 
   const st = {
@@ -102,7 +105,7 @@
   // 返回入口页：先彻底销毁查看器（Worker / 监听 / 定时器 / DOM），再回调入口页恢复输入界面
   function backToEntry() {
     if (!st.mounted || typeof st.onBack !== 'function' || st.backBusy) return;
-    if (st.busy) { showMsg('修改正在保存，请稍候再返回'); return; }
+    if (st.busy) { showMsg(tr('viewer.modSavingWait')); return; }
     const cb = st.onBack;
     const finish = (text) => {
       if (!st.mounted) return;
@@ -112,12 +115,12 @@
     if (!st.dirty) { finish(st.rawText); return; }
     // 查看器里修改过节点：先取回当前文档全文，否则返回输入页会丢掉修改
     st.backBusy = true;
-    showMsg('正在同步当前文档…');
+    showMsg(tr('viewer.syncingDoc'));
     syncRawText().then(
       (text) => { st.backBusy = false; finish(text); },
       (e) => {
         st.backBusy = false;
-        if (st.mounted) showMsg('返回失败：' + ((e && e.message) || e));
+        if (st.mounted) showMsg(tr('viewer.backFailed', { msg: (e && e.message) || e }));
       }
     );
   }
@@ -180,9 +183,28 @@
 
   /* ---------------- DOM 构建（布局对齐 JSON-handle.html） ---------------- */
 
+  // 查看器快捷键帮助列表（与入口页帮助共用 help.k.* 文案）
+  function viewerHelpKeysHTML() {
+    const rows = [
+      ['<kbd>/</kbd>', 'help.k.focusSearch'],
+      ['<kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd>', 'help.k.prevNext'],
+      ['<kbd>↑</kbd> / <kbd>↓</kbd>', 'help.k.move'],
+      ['<kbd>←</kbd> / <kbd>→</kbd>', 'help.k.leftRight'],
+      ['<kbd>Enter</kbd> / <kbd>Space</kbd>', 'help.k.toggle'],
+      ['<kbd>Home</kbd> / <kbd>End</kbd>', 'help.k.homeEnd'],
+      ['<kbd>PageUp</kbd> / <kbd>PageDown</kbd>', 'help.k.page'],
+      ['<kbd>Alt</kbd> + <kbd>←</kbd>', 'help.k.backViewer'],
+      ['<kbd>?</kbd>', 'help.k.helpToggle'],
+      ['<kbd>Esc</kbd>', 'help.k.esc'],
+    ];
+    return rows.map(([keys, key]) =>
+      `<li><span class="icy-keys">${keys}</span><span class="icy-key-desc">${esc(tr(key))}</span></li>`).join('');
+  }
+
   function buildDom() {
+    document.documentElement.lang = I18N.locale === 'zh' ? 'zh-CN' : 'en';
     document.title = st.standalone
-      ? ('Icy JSON Handle' + (st.url ? ' · ' + st.url : (st.web ? ' · 网页版' : ' · 独立窗口')))
+      ? ('Icy JSON Handle' + (st.url ? ' · ' + st.url : (st.web ? ' · ' + tr('common.webVersion') : ' · ' + tr('common.standaloneWindow'))))
       : 'Icy JSON Handle';
     const old = document.getElementById('icy-root');
     if (old) old.remove();
@@ -195,24 +217,24 @@
     if (hasBack) root.classList.add('icy-has-back');
     root.innerHTML = `
       ${hasBack ? `<div class="icy-backbar" id="icy-backbar">
-        <button id="icy-back" type="button" title="返回输入页，继续编辑、格式化或复制 JSON 文本（Alt+←）"><svg class="icy-back-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg><span>返回输入</span></button>
-        <span class="icy-back-label">回到输入页，继续编辑、格式化、压缩或复制 JSON 文本</span>
+        <button id="icy-back" type="button" title="${esc(tr('viewer.backTitle'))}"><svg class="icy-back-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.6 3.4 5 8l4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${esc(tr('viewer.backBtn'))}</span></button>
+        <span class="icy-back-label">${esc(tr('viewer.backLabel'))}</span>
         <kbd class="icy-back-kbd">Alt + ←</kbd>
       </div>` : ''}
-      <div class="icy-body" id="icy-body"><div class="icy-spacer" id="icy-spacer" role="tree" aria-label="JSON 结构树" tabindex="0"></div></div>
+      <div class="icy-body" id="icy-body"><div class="icy-spacer" id="icy-spacer" role="tree" aria-label="${esc(tr('viewer.treeLabel'))}" tabindex="0"></div></div>
       <div class="icy-panel min" id="icy-panel">
-        <span class="icy-minbtn" id="icy-minbtn" title="展开面板"></span>
+        <span class="icy-minbtn" id="icy-minbtn" title="${esc(tr('viewer.panelExpand'))}"></span>
         <div class="icy-valueAct">
           <div class="icy-topBox">
             <div class="icy-rowLine">
               <span class="icy-inputTitle">Path:</span>
               <input type="text" id="icy-path" readonly class="icy-textInput icy-auto" title="" />
-              <button id="icy-copypath" type="button" title="复制该节点路径">复制</button>
+              <button id="icy-copypath" type="button" title="${esc(tr('viewer.copyPathTitle'))}">${esc(tr('common.copy'))}</button>
             </div>
             <div class="icy-rowLine">
               <span class="icy-inputTitle">Key:</span>
               <input type="text" id="icy-key" readonly class="icy-textInput icy-auto" title="" />
-              <button id="icy-copykey" type="button" title="复制该节点的键名">复制</button>
+              <button id="icy-copykey" type="button" title="${esc(tr('viewer.copyKeyTitle'))}">${esc(tr('common.copy'))}</button>
             </div>
           </div>
           <textarea id="icy-value" class="icy-value-textarea" spellcheck="false"></textarea><br />
@@ -220,40 +242,40 @@
           <div class="icy-bottomBox">
             <div class="icy-mainrow">
               <a href="#" target="_blank" id="icy-link" class="icy-link">Link</a>
-              <button id="icy-save" type="button" title="把文本框内容写回该节点">修改</button>
-              <button id="icy-copy" type="button" title="复制该节点的值（字符串自动去引号并反转义）">复制值</button>
-              <button id="icy-undo" type="button" disabled title="撤销上一次修改">⇽撤销</button>
-              <button id="icy-redo" type="button" disabled title="重做被撤销的修改">前进⇾</button>
+              <button id="icy-save" type="button" title="${esc(tr('viewer.saveTitle'))}">${esc(tr('viewer.saveBtn'))}</button>
+              <button id="icy-copy" type="button" title="${esc(tr('viewer.copyValueTitle'))}">${esc(tr('viewer.copyValueBtn'))}</button>
+              <button id="icy-undo" type="button" disabled title="${esc(tr('viewer.undoTitle'))}">${esc(tr('viewer.undoBtn'))}</button>
+              <button id="icy-redo" type="button" disabled title="${esc(tr('viewer.redoTitle'))}">${esc(tr('viewer.redoBtn'))}</button>
             </div>
             <div class="icy-actrow">
-              <button id="icy-gotocur" type="button" title="滚动定位到当前选中的节点">定位当前</button>
-              <button id="icy-collapsecur" type="button" title="折叠当前选中的节点（选中叶子节点时折叠其父容器）">折叠当前</button>
-              <button id="icy-expandcur" type="button" title="全部折叠后，只展开当前节点及其祖先">展开当前</button>
-              <button id="icy-collapseall" type="button" title="折叠全部节点">折叠全部</button>
-              <button id="icy-expandall" type="button" title="展开全部节点">展开全部</button>
+              <button id="icy-gotocur" type="button" title="${esc(tr('viewer.gotoCurTitle'))}">${esc(tr('viewer.gotoCur'))}</button>
+              <button id="icy-collapsecur" type="button" title="${esc(tr('viewer.collapseCurTitle'))}">${esc(tr('viewer.collapseCur'))}</button>
+              <button id="icy-expandcur" type="button" title="${esc(tr('viewer.expandCurTitle'))}">${esc(tr('viewer.expandCur'))}</button>
+              <button id="icy-collapseall" type="button" title="${esc(tr('viewer.collapseAllTitle'))}">${esc(tr('viewer.collapseAll'))}</button>
+              <button id="icy-expandall" type="button" title="${esc(tr('viewer.expandAllTitle'))}">${esc(tr('viewer.expandAll'))}</button>
             </div>
             <div class="icy-opts">
-              <input type="checkbox" id="icy-opt-value" checked /><label for="icy-opt-value">显示值</label>
-              <input type="checkbox" id="icy-opt-leng" checked /><label for="icy-opt-leng">显示数组长度</label>
-              <input type="checkbox" id="icy-opt-ico" /><label for="icy-opt-ico">图标</label>
-              <span id="icy-folderbox" style="visibility:hidden;"><input type="checkbox" id="icy-opt-folder" /><label for="icy-opt-folder">文件夹风格</label></span>
+              <input type="checkbox" id="icy-opt-value" checked /><label for="icy-opt-value">${esc(tr('viewer.optValue'))}</label>
+              <input type="checkbox" id="icy-opt-leng" checked /><label for="icy-opt-leng">${esc(tr('viewer.optArrLen'))}</label>
+              <input type="checkbox" id="icy-opt-ico" /><label for="icy-opt-ico">${esc(tr('viewer.optIco'))}</label>
+              <span id="icy-folderbox" style="visibility:hidden;"><input type="checkbox" id="icy-opt-folder" /><label for="icy-opt-folder">${esc(tr('viewer.optFolder'))}</label></span>
             </div>
             <div class="icy-tools2">
-              <input type="text" id="icy-q" placeholder="搜索键名或值 (/ 聚焦)" spellcheck="false" />
-              <button id="icy-prev" type="button" title="上一个 (Shift+Enter)">↑</button>
-              <button id="icy-next" type="button" title="下一个 (Enter)">↓</button>
+              <input type="text" id="icy-q" placeholder="${esc(tr('viewer.searchPlaceholder'))}" spellcheck="false" />
+              <button id="icy-prev" type="button" title="${esc(tr('viewer.prevTitle'))}">↑</button>
+              <button id="icy-next" type="button" title="${esc(tr('viewer.nextTitle'))}">↓</button>
               <span class="icy-count" id="icy-count"></span>
-              <button id="icy-raw" type="button" title="查看原始文本">原始</button>
-              <button id="icy-help" type="button" title="快捷键与使用提示 (?)" aria-haspopup="dialog" aria-controls="icy-help-overlay" aria-expanded="false" aria-label="快捷键与使用提示">?</button>
+              <button id="icy-raw" type="button" title="${esc(tr('viewer.rawTitle'))}">${esc(tr('viewer.raw'))}</button>
+              <button id="icy-help" type="button" title="${esc(tr('viewer.helpBtnTitle'))}" aria-haspopup="dialog" aria-controls="icy-help-overlay" aria-expanded="false" aria-label="${esc(tr('viewer.helpBtnAria'))}">?</button>
             </div>
             <div class="icy-tools3">
-              <span class="icy-tools-title">文本工具</span>
-              <button id="icy-fmt" type="button" title="生成 2 空格缩进的标准 JSON 文本，可复制或下载（最大 5MB）">格式化</button>
-              <button id="icy-min" type="button" title="生成去掉所有多余空白/换行的单行 JSON 文本，可复制或下载（最大 5MB）">压缩</button>
-              <button id="icy-unesc" type="button" title="把被转义的 JSON 文本（\\&quot; 等）还原为正常文本（最大 5MB）">去转义</button>
-              <button id="icy-u2c" type="button" title="把 \\uXXXX 转成中文等真实字符（最大 5MB）">Unicode转中文</button>
+              <span class="icy-tools-title">${esc(tr('viewer.toolsTitle'))}</span>
+              <button id="icy-fmt" type="button" title="${esc(tr('viewer.fmtTitle'))}">${esc(tr('tool.format'))}</button>
+              <button id="icy-min" type="button" title="${esc(tr('viewer.minTitle'))}">${esc(tr('tool.compact'))}</button>
+              <button id="icy-unesc" type="button" title="${esc(tr('viewer.unescTitle'))}">${esc(tr('tool.unescape'))}</button>
+              <button id="icy-u2c" type="button" title="${esc(tr('viewer.u2cTitle'))}">${esc(tr('tool.unicode'))}</button>
             </div>
-            <div class="icy-stats" id="icy-stats">解析中…</div>
+            <div class="icy-stats" id="icy-stats">${esc(tr('viewer.statsParsing'))}</div>
           </div>
         </div>
       </div>
@@ -262,15 +284,15 @@
         <div class="icy-tx" id="icy-tx-box" role="dialog" aria-modal="true" aria-labelledby="icy-tx-title">
           <div class="icy-tx-head">
             <span class="icy-tx-title" id="icy-tx-title"></span>
-            <button id="icy-tx-close" type="button" title="关闭 (Esc)">✕</button>
+            <button id="icy-tx-close" type="button" title="${esc(tr('viewer.txCloseTitle'))}">✕</button>
           </div>
           <div class="icy-tx-meta" id="icy-tx-meta"></div>
           <pre class="icy-tx-preview" id="icy-tx-preview"></pre>
           <div class="icy-tx-more" id="icy-tx-more"></div>
           <div class="icy-tx-actions">
-            <button id="icy-tx-copy" type="button" title="复制完整结果到剪贴板">复制结果</button>
-            <button id="icy-tx-download" type="button" title="下载完整结果文件">下载 .json</button>
-            <button id="icy-tx-apply" type="button" title="把当前文档替换为这个结果并重新解析">解析此结果</button>
+            <button id="icy-tx-copy" type="button" title="${esc(tr('viewer.txCopyTitle'))}">${esc(tr('viewer.txCopyBtn'))}</button>
+            <button id="icy-tx-download" type="button" title="${esc(tr('viewer.txDownloadTitle'))}">${esc(tr('viewer.txDownloadBtn'))}</button>
+            <button id="icy-tx-apply" type="button" title="${esc(tr('viewer.txApplyTitle'))}">${esc(tr('viewer.txApplyBtn'))}</button>
             <span class="icy-tx-msg" id="icy-tx-msg"></span>
           </div>
         </div>
@@ -278,23 +300,12 @@
       <div class="icy-tx-overlay icy-help-overlay" id="icy-help-overlay">
         <div class="icy-tx icy-help" id="icy-help-box" role="dialog" aria-modal="true" aria-labelledby="icy-help-title">
           <div class="icy-tx-head">
-            <span class="icy-tx-title" id="icy-help-title">快捷键帮助</span>
-            <button id="icy-help-close" type="button" title="关闭 (Esc)" aria-label="关闭">✕</button>
+            <span class="icy-tx-title" id="icy-help-title">${esc(tr('viewer.helpTitle'))}</span>
+            <button id="icy-help-close" type="button" title="${esc(tr('viewer.helpCloseTitle'))}" aria-label="${esc(tr('viewer.helpCloseAria'))}">✕</button>
           </div>
           <div class="icy-help-body">
-            <p class="icy-help-lead">在查看器里按 <kbd>?</kbd> 可随时打开或关闭本帮助；在输入框里打字时不会触发单键快捷键。</p>
-            <ul class="icy-help-keys">
-              <li><span class="icy-keys"><kbd>/</kbd></span><span class="icy-key-desc">聚焦搜索框</span></li>
-              <li><span class="icy-keys"><kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd></span><span class="icy-key-desc">搜索框内跳到下一个 / 上一个匹配</span></li>
-              <li><span class="icy-keys"><kbd>↑</kbd> / <kbd>↓</kbd></span><span class="icy-key-desc">上移 / 下移选中行</span></li>
-              <li><span class="icy-keys"><kbd>←</kbd> / <kbd>→</kbd></span><span class="icy-key-desc">折叠 / 展开；折叠时跳到父节点，展开时进入子节点</span></li>
-              <li><span class="icy-keys"><kbd>Enter</kbd> / <kbd>Space</kbd></span><span class="icy-key-desc">折叠或展开当前容器</span></li>
-              <li><span class="icy-keys"><kbd>Home</kbd> / <kbd>End</kbd></span><span class="icy-key-desc">跳到首行 / 末行</span></li>
-              <li><span class="icy-keys"><kbd>PageUp</kbd> / <kbd>PageDown</kbd></span><span class="icy-key-desc">上翻 / 下翻一页</span></li>
-              <li><span class="icy-keys"><kbd>Alt</kbd> + <kbd>←</kbd></span><span class="icy-key-desc">返回输入页（从输入页进入查看器时）</span></li>
-              <li><span class="icy-keys"><kbd>?</kbd></span><span class="icy-key-desc">打开或关闭本帮助</span></li>
-              <li><span class="icy-keys"><kbd>Esc</kbd></span><span class="icy-key-desc">关闭弹层；在搜索框内清空搜索</span></li>
-            </ul>
+            <p class="icy-help-lead">${esc(tr('viewer.helpLeadPre'))}<kbd>?</kbd>${esc(tr('viewer.helpLeadPost'))}</p>
+            <ul class="icy-help-keys">${viewerHelpKeysHTML()}</ul>
           </div>
         </div>
       </div>
@@ -346,7 +357,7 @@
     const applyPanelState = () => {
       st.panel.classList.toggle('min', st.panelMin);
       st.body.classList.toggle('panel-open', !st.panelMin);
-      q('#icy-minbtn').title = st.panelMin ? '展开面板' : '收起面板';
+      q('#icy-minbtn').title = st.panelMin ? tr('viewer.panelExpand') : tr('viewer.panelCollapse');
     };
     const togglePanel = () => {
       st.panelMin = !st.panelMin;
@@ -528,7 +539,7 @@
       icyLog('Worker 内部错误，转备用通道:', (e && e.message) || 'unknown');
       try { w.terminate(); } catch (e2) { /* 忽略 */ }
       st.worker = null;
-      flushPending('解析通道中断，请重试');
+      flushPending(tr('viewer.parseInterrupted'));
       onFail();
     };
   }
@@ -605,18 +616,17 @@
     // Worker 失败时直接用页面已加载的 core.js 在主线程解析。
     if (st.standalone) {
       let w = null;
-      const modeLabel = st.web ? '网页版' : '独立窗口';
       try {
         // 网页版由入口脚本传入 workerUrl；独立窗口仍是扩展页面内的同源资源
         const url = st.workerUrl || chrome.runtime.getURL('src/worker.js');
         w = new Worker(url);
-        icyLog(modeLabel + ' Worker 创建成功');
+        icyLog((st.web ? tr('common.webVersion') : tr('common.standaloneWindow')) + ' Worker 创建成功');
       } catch (e) {
-        icyLog(modeLabel + ' Worker 创建失败，转主线程解析:', e.message);
+        icyLog('Worker 创建失败，转主线程解析:', e.message);
       }
       if (w) {
         attachWorker(w, startMainThread);
-        w.postMessage({ type: 'parse', text: st.rawText });
+        w.postMessage({ type: 'parse', text: st.rawText, locale: I18N.locale });
         return;
       }
       startMainThread();
@@ -632,7 +642,7 @@
     }
     if (w) {
       attachWorker(w, startBackground);
-      w.postMessage({ type: 'parse', text: st.rawText });
+      w.postMessage({ type: 'parse', text: st.rawText, locale: I18N.locale });
       return;
     }
     startBackground();
@@ -645,7 +655,7 @@
     st.pending.clear();
     for (const p of items) {
       try {
-        if (p.kind === 'replace' || p.kind === 'transform') p.fn(errMsg || '解析通道中断', null);
+        if (p.kind === 'replace' || p.kind === 'transform') p.fn(errMsg || tr('viewer.parseChannelInterrupted'), null);
         else p.fn(null);
       } catch (e) { /* 忽略单个回调异常 */ }
     }
@@ -657,7 +667,7 @@
     st.channel = 'background';
     icyLog('使用 background service worker 解析');
     try {
-      chrome.runtime.sendMessage({ type: 'icy-parse', text: st.rawText }, (resp) => {
+      chrome.runtime.sendMessage({ type: 'icy-parse', text: st.rawText, locale: I18N.locale }, (resp) => {
         const err = chrome.runtime.lastError;
         if (err || !resp) {
           icyLog('后台解析不可用，转主线程:', err ? err.message : '无响应');
@@ -678,8 +688,7 @@
     st.channel = 'main';
     const C = window.__ICY_CORE__;
     if (!C) {
-      showFatal('无法加载解析核心：Worker / 后台 / 主线程三条通道均失败。' +
-        '请按 F12 打开控制台，把 [Icy JSON] 开头的日志发给开发者。');
+      showFatal(tr('viewer.mainNoCoreFatal'));
       return;
     }
     icyLog('使用主线程 core.js 解析');
@@ -710,7 +719,7 @@
           kinds: m.kinds, indents: m.indents, close: m.close, parent: m.parent, counts: m.counts,
         });
       } catch (e) {
-        showFatal('主线程解析失败：' + e.message);
+        showFatal(tr('viewer.mainParseFailed', { msg: e.message }));
       }
     }, 30);
   }
@@ -729,7 +738,7 @@
     if (m.type === 'transform-result') {
       const p = st.pending.get(m.id);
       st.pending.delete(m.id);
-      if (p) p.fn(m.ok ? null : (m.message || '转换失败'), m.text, m.ms);
+      if (p) p.fn(m.ok ? null : (m.message || tr('common.transformFailed')), m.text, m.ms);
       return;
     }
     if (m.type === 'subtree-result' || m.type === 'replace-result') {
@@ -1221,7 +1230,7 @@
     st.valueEl.style.color = '';
     st.valueEl.readOnly = false;
     showMsg('');
-    st.valueEl.value = '加载中…';
+    st.valueEl.value = tr('viewer.loadingValue');
     st.selValueText = '';
     st.valueState = 'loading';
 
@@ -1229,7 +1238,7 @@
       if (st.selLine !== i) return;
       if (text == null) {
         st.valueEl.readOnly = false;
-        st.valueEl.value = '（无法获取该节点的值）';
+        st.valueEl.value = tr('viewer.valueUnavailable');
         st.valueState = 'error';
         return;
       }
@@ -1238,11 +1247,13 @@
       if (text.length > PANEL_VALUE_PREVIEW) {
         st.valueEl.readOnly = true;
         st.valueEl.value = text.slice(0, PANEL_VALUE_PREVIEW) +
-          '\n…（节点内容共 ' + text.length.toLocaleString() + ' 字符，面板仅预览前 ' +
-          fmtBytes(PANEL_VALUE_PREVIEW) + '，已省略 ' + (text.length - PANEL_VALUE_PREVIEW).toLocaleString() +
-          ' 字符；可点「复制值」复制节点内容（上限 2MB），过大的节点不支持在面板中直接修改）';
+          tr('viewer.valuePreviewNote', {
+            total: text.length.toLocaleString(),
+            shown: fmtBytes(PANEL_VALUE_PREVIEW),
+            omitted: (text.length - PANEL_VALUE_PREVIEW).toLocaleString(),
+          });
         st.valueState = 'truncated';
-        showMsg('该节点内容较大，面板仅预览前 64 KB（完整内容可点「复制值」复制）', true);
+        showMsg(tr('viewer.valuePreviewMsg'), true);
       } else {
         st.valueEl.readOnly = false;
         st.valueEl.value = text;
@@ -1300,33 +1311,33 @@
   }
 
   function copySelectedValue() {
-    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
-    if (st.valueState === 'loading') { showMsg('节点值仍在加载，请稍候再试'); return; }
-    if (st.valueState === 'error') { showMsg('无法获取该节点的值'); return; }
+    if (st.selLine < 0) { showMsg(tr('viewer.selectNodeFirst')); return; }
+    if (st.valueState === 'loading') { showMsg(tr('viewer.valueStillLoading')); return; }
+    if (st.valueState === 'error') { showMsg(tr('viewer.valueErrorMsg')); return; }
     const raw = st.selValueText;
-    if (!raw) { showMsg('该节点没有可复制的值'); return; }
+    if (!raw) { showMsg(tr('viewer.noValueToCopy')); return; }
     const t = valueForCopy(raw);
     copyText(t).then((ok) => {   // 空字符串也要复制（否则会误报"请先选择节点"）
       if (ok) flashCopied('#icy-copy');
-      else showMsg('复制失败：浏览器未允许写入剪贴板');
+      else showMsg(tr('viewer.copyDenied'));
     });
   }
 
   function copySelectedPath() {
-    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    if (st.selLine < 0) { showMsg(tr('viewer.selectNodeFirst')); return; }
     copyText(pathString(st.selParts, st.selFlags)).then((ok) => {
       if (ok) flashCopied('#icy-copypath');
-      else showMsg('复制失败：浏览器未允许写入剪贴板');
+      else showMsg(tr('viewer.copyDenied'));
     });
   }
 
   function copySelectedKey() {
-    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    if (st.selLine < 0) { showMsg(tr('viewer.selectNodeFirst')); return; }
     const k = st.keys[st.selLine];
-    if (k === null || k === undefined) { showMsg('该节点没有键名'); return; }
+    if (k === null || k === undefined) { showMsg(tr('viewer.noKey')); return; }
     copyText(String(k)).then((ok) => {
       if (ok) flashCopied('#icy-copykey');
-      else showMsg('复制失败：浏览器未允许写入剪贴板');
+      else showMsg(tr('viewer.copyDenied'));
     });
   }
 
@@ -1336,7 +1347,7 @@
     const btn = st.root && st.root.querySelector(sel);
     if (!btn) return;
     if (!btn.dataset.label) btn.dataset.label = btn.textContent;
-    btn.textContent = '已复制';
+    btn.textContent = tr('common.copied');
     btn.classList.add('icy-copied');
     clearTimeout(flashTimers.get(btn));
     flashTimers.set(btn, setTimeout(() => {
@@ -1373,17 +1384,17 @@
 
   // collapseCur：折叠当前选中节点；选中叶子/空节点时折叠其最近的容器祖先
   function collapseCur() {
-    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    if (st.selLine < 0) { showMsg(tr('viewer.selectNodeFirst')); return; }
     let target = st.selLine;
     let k = st.kinds[target];
     if (k !== K_OPEN_OBJ && k !== K_OPEN_ARR) {
       let p = st.parent[target];
       while (p !== -1 && st.kinds[p] !== K_OPEN_OBJ && st.kinds[p] !== K_OPEN_ARR) p = st.parent[p];
-      if (p === -1) { showMsg('当前节点没有可折叠的容器'); return; }
+      if (p === -1) { showMsg(tr('viewer.collapseNoContainer')); return; }
       target = p;
     }
-    if (st.collapsed.has(target)) { showMsg('当前节点已处于折叠状态'); return; }
-    if (rowOfLine(target) < 0) { showMsg('当前节点不可见，请先展开其上级节点'); return; }
+    if (st.collapsed.has(target)) { showMsg(tr('viewer.alreadyCollapsed')); return; }
+    if (rowOfLine(target) < 0) { showMsg(tr('viewer.nodeNotVisible')); return; }
     showMsg('');
     st.collapsed.add(target);
     rebuildVisible();
@@ -1396,7 +1407,7 @@
 
   // expandCur：全部折叠后只展开当前节点及其祖先链
   function expandCur() {
-    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    if (st.selLine < 0) { showMsg(tr('viewer.selectNodeFirst')); return; }
     showMsg('');
     const c = new Set();
     for (let i = 0; i < st.total; i++) {
@@ -1416,7 +1427,7 @@
   }
 
   function gotoCur() {
-    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
+    if (st.selLine < 0) { showMsg(tr('viewer.selectNodeFirst')); return; }
     showMsg('');
     let r = rowOfLine(st.selLine);
     if (r < 0) {
@@ -1548,8 +1559,8 @@
   function updateCount() {
     const s = st.search;
     if (!s.q) { st.countEl.textContent = ''; return; }
-    if (s.pendingId) { st.countEl.textContent = '搜索中…'; return; }
-    st.countEl.textContent = s.rows.length ? `${s.idx + 1}/${s.rows.length}` : '无结果';
+    if (s.pendingId) { st.countEl.textContent = tr('viewer.searching'); return; }
+    st.countEl.textContent = s.rows.length ? `${s.idx + 1}/${s.rows.length}` : tr('viewer.noResults');
   }
 
   function jumpTo(r) {
@@ -1568,9 +1579,9 @@
     st.textPromise = new Promise((resolve, reject) => {
       const settle = (err, text) => {
         st.textPromise = null;
-        if (!st.mounted) { reject(new Error('查看器已关闭')); return; }
+        if (!st.mounted) { reject(new Error(tr('viewer.viewerClosed'))); return; }
         if (err) { reject(new Error(String((err && err.message) || err))); return; }
-        if (typeof text !== 'string') { reject(new Error('未返回当前文档文本')); return; }
+        if (typeof text !== 'string') { reject(new Error(tr('viewer.noDocText'))); return; }
         st.rawText = text;
         st.rawBytes = -1;
         st.dirty = false;
@@ -1582,13 +1593,13 @@
       if (st.worker) {
         const id = ++st.reqSeq;
         st.pending.set(id, { fn: settle, kind: 'transform' });
-        st.worker.postMessage({ type: 'transform', id, op });
+        st.worker.postMessage({ type: 'transform', id, op, locale: I18N.locale });
         return;
       }
       if (st.channel === 'main' && st.rootValue != null) {
         try {
           const C = window.__ICY_CORE__;
-          if (!C) throw new Error('解析核心未加载，无法同步当前文档');
+          if (!C) throw new Error(tr('viewer.coreMissingSync'));
           settle(null, C.transformValue(st.rootValue, op));
         } catch (e) {
           settle(String((e && e.message) || e), null);
@@ -1598,11 +1609,11 @@
       if (st.channel === 'background') {
         const id = ++st.reqSeq;
         try {
-          chrome.runtime.sendMessage({ type: 'icy-transform', id, op }, (resp) => {
+          chrome.runtime.sendMessage({ type: 'icy-transform', id, op, locale: I18N.locale }, (resp) => {
             const err = chrome.runtime.lastError;
-            if (err || !resp) { settle(err ? (err.message || String(err)) : '后台无响应', null); return; }
-            if (resp.type !== 'transform-result') { settle('后台返回格式错误', null); return; }
-            settle(resp.ok ? null : (resp.message || '转换失败'), resp.text);
+            if (err || !resp) { settle(err ? (err.message || String(err)) : tr('viewer.bgNoResponse'), null); return; }
+            if (resp.type !== 'transform-result') { settle(tr('viewer.bgBadFormat'), null); return; }
+            settle(resp.ok ? null : (resp.message || tr('common.transformFailed')), resp.text);
           });
         } catch (e) {
           settle(String((e && e.message) || e), null);
@@ -1615,15 +1626,15 @@
   }
 
   function doSave() {
-    if (st.selLine < 0) { showMsg('请先点击选择一个节点'); return; }
-    if (st.busy) { showMsg('上一个修改尚未完成，请稍候'); return; }
+    if (st.selLine < 0) { showMsg(tr('viewer.selectNodeFirst')); return; }
+    if (st.busy) { showMsg(tr('viewer.busyPrev')); return; }
     // 值还在加载 / 取不到 / 被截断时禁止写回，否则会把空串或截断文本写进文档
-    if (st.valueState === 'loading') { showMsg('节点值仍在加载，请稍候再试'); return; }
-    if (st.valueState === 'error') { showMsg('无法获取该节点的值，不能修改'); return; }
-    if (st.valueState === 'truncated') { showMsg('该节点内容过大，面板仅展示预览，不支持直接修改（可点「复制值」）'); return; }
+    if (st.valueState === 'loading') { showMsg(tr('viewer.valueStillLoading')); return; }
+    if (st.valueState === 'error') { showMsg(tr('viewer.valueErrorSave')); return; }
+    if (st.valueState === 'truncated') { showMsg(tr('viewer.valueTruncatedSave')); return; }
     const before = st.selValueText;
     const after = st.valueEl.value;
-    if (before === after) { showMsg('内容未变化'); return; }
+    if (before === after) { showMsg(tr('viewer.noChange')); return; }
     const parts = st.selParts.slice();   // 异步回调里不能再读 st.selParts（可能已变）
     st.reselectParts = parts.slice();
     sendReplace(st.selLine, after, (err, model, info) => {
@@ -1643,9 +1654,9 @@
   function doUndo() {
     const e = st.history[st.hIndex];
     if (!e) return;
-    if (st.busy) { showMsg('上一个修改尚未完成，请稍候'); return; }
+    if (st.busy) { showMsg(tr('viewer.busyPrev')); return; }
     const li = findLineByPath(e.parts);
-    if (li < 0) { showMsg('找不到该节点，无法撤销'); return; }
+    if (li < 0) { showMsg(tr('viewer.undoNotFound')); return; }
     st.reselectParts = e.parts.slice();
     sendReplace(li, e.before, (err, model, info) => {
       if (err) { showMsg(err); return; }
@@ -1658,9 +1669,9 @@
   function doRedo() {
     const e = st.history[st.hIndex + 1];
     if (!e) return;
-    if (st.busy) { showMsg('上一个修改尚未完成，请稍候'); return; }
+    if (st.busy) { showMsg(tr('viewer.busyPrev')); return; }
     const li = findLineByPath(e.parts);
-    if (li < 0) { showMsg('找不到该节点，无法重做'); return; }
+    if (li < 0) { showMsg(tr('viewer.redoNotFound')); return; }
     st.reselectParts = e.parts.slice();
     sendReplace(li, e.after, (err, model, info) => {
       if (err) { showMsg(err); return; }
@@ -1752,7 +1763,7 @@
     const id = ++st.reqSeq;
     if (st.worker) {
       st.pending.set(id, { fn: done, kind: 'replace' });
-      st.worker.postMessage({ type: 'replace', id, line, text });
+      st.worker.postMessage({ type: 'replace', id, line, text, locale: I18N.locale });
       return;
     }
     if (st.rootValue) {
@@ -1774,12 +1785,12 @@
     }
     st.pending.set(id, { fn: done, kind: 'replace' });
     try {
-      chrome.runtime.sendMessage({ type: 'icy-replace', id, line, text }, (resp) => {
+      chrome.runtime.sendMessage({ type: 'icy-replace', id, line, text, locale: I18N.locale }, (resp) => {
         const err = chrome.runtime.lastError;
         const p = st.pending.get(id);
         st.pending.delete(id);
         if (!p) return;
-        if (err || !resp) return p.fn(err ? err.message : '后台无响应', null);
+        if (err || !resp) return p.fn(err ? err.message : tr('viewer.bgNoResponse'), null);
         p.fn(resp.ok ? null : resp.message, resp.model || null, resp.text);
       });
     } catch (e) {
@@ -1803,33 +1814,33 @@
   function runTransform(op) {
     const info = TX_OPS[op];
     if (!info) return;
-    if (st.busy || st.transforming) { showMsg('上一个操作尚未完成，请稍候'); return; }
+    if (st.busy || st.transforming) { showMsg(tr('viewer.txBusy')); return; }
     // 修改过的文档：先在后台同步出最新全文，「去转义 / Unicode转中文」处理的是当前内容而不是修改前原文
     if (info.raw && st.dirty) {
-      showMsg('正在同步当前文档…');
+      showMsg(tr('viewer.syncingDoc'));
       syncRawText().then(
         () => runTransform(op),
-        (e) => { if (st.mounted) showMsg('同步当前文档失败：' + ((e && e.message) || e)); }
+        (e) => { if (st.mounted) showMsg(tr('viewer.txSyncFailed', { msg: (e && e.message) || e })); }
       );
       return;
     }
     // 大文档保护：转换结果往往是原文的数倍，且要整段生成、复制或下载；
     // Worker 虽不阻塞界面，但 5MB 以上的转换耗时和内存都不划算，直接提示不做。
     if (rawByteSize() > TX_MAX_BYTES) {
-      showMsg('文档超过 ' + fmtBytes(rawByteSize()) + '，为避免卡顿不支持文本转换（上限 5 MB）');
+      showMsg(tr('viewer.txTooLarge', { size: fmtBytes(rawByteSize()) }));
       return;
     }
     if ((op === 'format' || op === 'compact') && st.parseFailed) {
-      showMsg('当前 JSON 解析失败，无法' + info.label + '；可先尝试「去转义」或检查语法');
+      showMsg(tr(op === 'format' ? 'tool.cantFormat' : 'tool.cantCompact'));
       return;
     }
     if (!st.worker && st.channel === 'main' && rawByteSize() > TX_MAIN_MAX_BYTES) {
-      showMsg('当前环境未启用 Worker，超过 1 MB 的文档不支持文本转换');
+      showMsg(tr('viewer.txNoWorker1MB'));
       return;
     }
 
     closeTx();
-    showMsg('正在生成' + info.label + '结果…');
+    showMsg(tr('tool.progress.' + op));
     setToolBusy(true);
     const t0 = performance.now();
     const rawText = st.rawText;
@@ -1841,7 +1852,7 @@
       finished = true;
       setToolBusy(false);
       if (err) { showMsg(String(err)); return; }
-      if (typeof text !== 'string') { showMsg(info.label + '失败：未返回结果'); return; }
+      if (typeof text !== 'string') { showMsg(tr('viewer.txNoResult', { label: info.label })); return; }
       showMsg('');
       openTxResult(op, text, ms == null ? performance.now() - t0 : ms);
     };
@@ -1849,7 +1860,7 @@
     if (st.worker) {
       const id = ++st.reqSeq;
       st.pending.set(id, { fn: done, kind: 'transform' });
-      const msg = { type: 'transform', id, op };
+      const msg = { type: 'transform', id, op, locale: I18N.locale };
       if (info.raw) msg.text = rawText;
       st.worker.postMessage(msg);
       return;
@@ -1857,14 +1868,14 @@
 
     if (st.channel === 'background') {
       const id = ++st.reqSeq;
-      const msg = { type: 'icy-transform', id, op };
+      const msg = { type: 'icy-transform', id, op, locale: I18N.locale };
       if (info.raw) msg.text = rawText;
       try {
         chrome.runtime.sendMessage(msg, (resp) => {
           const err = chrome.runtime.lastError;
-          if (err || !resp) { done(err ? (err.message || String(err)) : '后台无响应', null); return; }
-          if (resp.type !== 'transform-result') { done('后台返回格式错误', null); return; }
-          done(resp.ok ? null : (resp.message || '转换失败'), resp.text, resp.ms);
+          if (err || !resp) { done(err ? (err.message || String(err)) : tr('viewer.bgNoResponse'), null); return; }
+          if (resp.type !== 'transform-result') { done(tr('viewer.bgBadFormat'), null); return; }
+          done(resp.ok ? null : (resp.message || tr('common.transformFailed')), resp.text, resp.ms);
         });
       } catch (e) {
         done(String((e && e.message) || e), null);
@@ -1877,12 +1888,12 @@
       if (!st.mounted || finished || !st.transforming || st.txToken !== token) return;
       try {
         const C = window.__ICY_CORE__;
-        if (!C) throw new Error('解析核心未加载，无法转换');
+        if (!C) throw new Error(tr('viewer.txNoCore'));
         let text;
         if (info.raw) {
           text = C.transformRawText(rawText, op);
         } else {
-          if (st.rootValue == null) throw new Error('当前环境无法访问解析结果，请刷新页面重试');
+          if (st.rootValue == null) throw new Error(tr('viewer.txNoResultAccess'));
           text = C.transformValue(st.rootValue, op);
         }
         done(null, text, performance.now() - t0);
@@ -1897,14 +1908,14 @@
     const inBytes = rawByteSize();
     const outBytes = byteSize(text);
     st.tx = { op, label: info.label, text, inBytes, outBytes, ms: Math.max(0, Math.round(ms || 0)) };
-    st.txTitle.textContent = info.label + '结果';
-    st.txMeta.textContent = fmtBytes(inBytes) + ' → ' + fmtBytes(outBytes) +
-      ' · 用时 ' + st.tx.ms + ' ms';
+    st.txTitle.textContent = tr('viewer.txResultTitle', { label: info.label });
+    st.txMeta.textContent = tr('viewer.txMeta', {
+      inSize: fmtBytes(inBytes), outSize: fmtBytes(outBytes), ms: st.tx.ms,
+    });
     const cut = Math.min(text.length, TX_PREVIEW_CHARS);
     st.txPreview.textContent = text.slice(0, cut);
     if (text.length > cut) {
-      st.txMore.textContent = '为避免卡顿，仅预览前 64 KB（完整结果 ' + fmtBytes(outBytes) +
-        '，请点击「复制结果」或「下载 .json」）';
+      st.txMore.textContent = tr('viewer.txPreviewMore', { outSize: fmtBytes(outBytes) });
       st.txMore.style.display = '';
     } else {
       st.txMore.textContent = '';
@@ -1914,7 +1925,7 @@
     st.txCopy.disabled = false;
     st.txDownload.disabled = false;
     clearTimeout(st.txCopy._timer);
-    st.txCopy.textContent = '复制结果';
+    st.txCopy.textContent = tr('viewer.txCopyBtn');
     st.txCopy.classList.remove('icy-copied');
     // 原文解析失败（或去转义得到新文档）时提供「解析此结果」
     st.txApply.style.display = (st.parseFailed || op === 'unescape') ? '' : 'none';
@@ -1963,27 +1974,27 @@
     const text = st.tx.text;
     const sizeText = fmtBytes(st.tx.outBytes);
     const ok = () => {
-      st.txCopy.textContent = '已复制';
+      st.txCopy.textContent = tr('common.copied');
       st.txCopy.classList.add('icy-copied');
       clearTimeout(st.txCopy._timer);
       st.txCopy._timer = setTimeout(() => {
-        st.txCopy.textContent = '复制结果';
+        st.txCopy.textContent = tr('viewer.txCopyBtn');
         st.txCopy.classList.remove('icy-copied');
       }, 1200);
-      st.txMsg.textContent = '已复制 ' + sizeText + ' 到剪贴板';
+      st.txMsg.textContent = tr('viewer.txCopyOk', { size: sizeText });
     };
     const fail = (e) => {
-      st.txMsg.textContent = '复制失败：' + ((e && e.message) || e) + '（可下载结果文件）';
+      st.txMsg.textContent = tr('viewer.txCopyFail', { msg: (e && e.message) || e });
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(ok, () => {
         if (legacyCopy(text)) ok();
-        else fail(new Error('浏览器未允许写入剪贴板'));
+        else fail(new Error(tr('common.clipboardDenied')));
       });
     } else if (legacyCopy(text)) {
       ok();
     } else {
-      fail(new Error('浏览器未允许写入剪贴板'));
+      fail(new Error(tr('common.clipboardDenied')));
     }
   }
 
@@ -2000,11 +2011,11 @@
       document.body.appendChild(a);
       a.click();
       a.remove();
-      st.txMsg.textContent = '已开始下载 icy-' + info.file + '.json';
+      st.txMsg.textContent = tr('viewer.txDownloadStarted', { file: info.file });
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } }, 10000);
     } catch (e) {
       if (url) { try { URL.revokeObjectURL(url); } catch (e2) { /* 忽略 */ } }
-      st.txMsg.textContent = '下载失败：' + ((e && e.message) || e);
+      st.txMsg.textContent = tr('viewer.txDownloadFail', { msg: (e && e.message) || e });
     }
   }
 
@@ -2019,7 +2030,7 @@
     }
     // 先替换搜索状态：flushPending 触发的搜索回调会因对象已变而直接返回，不会回写旧模型
     st.search = { q: '', lineMatches: [], rows: [], matchSet: null, idx: -1, curRow: -1, curLine: -1, pendingId: 0 };
-    flushPending('文档已重新载入');
+    flushPending(tr('viewer.docReloaded'));
     st.pending.clear();
     const errBox = st.root.querySelector('.icy-error');
     if (errBox) errBox.remove();
@@ -2054,7 +2065,7 @@
     st.busy = false;
     st.bgTried = false;
     st.channel = null;
-    st.statsEl.textContent = '解析中…';
+    st.statsEl.textContent = tr('viewer.statsParsing');
     st.pathTips.textContent = '';
     showMsg('');
     updatePanel();
@@ -2068,7 +2079,7 @@
     if (!st.spacer) return;
     if (on) {
       st.spacer.setAttribute('role', 'tree');
-      st.spacer.setAttribute('aria-label', 'JSON 结构树');
+      st.spacer.setAttribute('aria-label', tr('viewer.treeLabel'));
       st.spacer.setAttribute('tabindex', '0');
     } else {
       if (document.activeElement === st.spacer) st.spacer.blur();
@@ -2104,11 +2115,11 @@
   }
 
   function toggleRaw() {
-    if (st.busy) { toast('修改正在保存，请稍候'); return; }
+    if (st.busy) { toast(tr('viewer.toastModSaving')); return; }
     if (st.rawMode) {
       // 没有行模型时退回树视图只会是一片空白：保持原始文本并提示原因
-      if (st.parseFailed) { toast('无法解析，仅可查看原始文本'); return; }
-      if (!st.visible) { toast('正在解析，请稍候再切换回树视图'); return; }
+      if (st.parseFailed) { toast(tr('viewer.cannotParseRaw')); return; }
+      if (!st.visible) { toast(tr('viewer.parsingWaitSwitch')); return; }
       hideRawView();
       return;
     }
@@ -2126,7 +2137,7 @@
       (e) => {
         st.rawBusy = false;
         st.rawBtn.disabled = false;
-        if (st.mounted) toast('获取当前文档失败：' + ((e && e.message) || e));
+        if (st.mounted) toast(tr('viewer.getDocFailed', { msg: (e && e.message) || e }));
       }
     );
   }
@@ -2139,13 +2150,17 @@
   }
 
   function updateStats() {
-    st.statsEl.textContent =
-      `${fmtBytes(rawByteSize())} · ${st.total.toLocaleString()} 行 · 深度 ${st.depth} · 解析 ${Math.round(st.parseMs)}ms` +
-      (st.looseParsed ? ' · 已按宽松 JSON 解析' : '') +
-      (st.autoUnescaped ? ' · 已自动去转义后解析' : '');
+    st.statsEl.textContent = tr('viewer.stats', {
+      size: fmtBytes(rawByteSize()),
+      lines: st.total.toLocaleString(),
+      depth: st.depth,
+      ms: Math.round(st.parseMs),
+    }) +
+      (st.looseParsed ? tr('viewer.statsLoose') : '') +
+      (st.autoUnescaped ? tr('viewer.statsAutoUnescaped') : '');
     // Chrome 单个元素高度上限约 3355 万像素，超出后虚拟滚动的定位会失真
     if (st.visible && st.visible.length * ROW_H > 33000000) {
-      st.statsEl.textContent += ' · ⚠ 文档过大，滚动定位可能不精确';
+      st.statsEl.textContent += tr('viewer.statsTooLarge');
     }
   }
 
@@ -2228,16 +2243,14 @@
 
   function showParseError(msg) {
     st.parseFailed = true;
-    st.statsEl.textContent = '解析失败';
-    showErrorBox('JSON 解析失败', msg, '当前显示的是原始文本；修正数据后请刷新页面重新解析。');
+    st.statsEl.textContent = tr('viewer.parseFailedStats');
+    showErrorBox(tr('viewer.parseErrorTitle'), msg, tr('viewer.parseErrorTip'));
     showRawView();
   }
 
   function showFatal(msg) {
     st.parseFailed = true;
-    showErrorBox('Icy JSON Handle 出错', msg,
-      st.web
-        ? '请刷新页面重试；若仍失败，请确认静态服务器能正常返回 src/core.js 与 src/worker.js。'
-        : '请确认扩展以「加载已解压的扩展程序」方式安装。');
+    showErrorBox(tr('viewer.fatalTitle'), msg,
+      st.web ? tr('viewer.fatalTipWeb') : tr('viewer.fatalTipExt'));
   }
 })();

@@ -20,6 +20,7 @@ const FILES = [
   ['standalone.css', 'standalone.css', false],
   ['content/viewer.css', 'content/viewer.css', false],
   ['content/viewer.js', 'content/viewer.js', false],
+  ['src/i18n.js', 'src/i18n.js', false],
   ['src/core.js', 'src/core.js', false],
   ['src/worker.js', 'src/worker.js', false],
   ['src/entry.js', 'src/entry.js', false],
@@ -67,7 +68,7 @@ for (const ref of refs) {
   const clean = ref.split(/[?#]/)[0];
   if (!fs.existsSync(path.join(OUT, clean))) fail('index.html 引用了不存在的资源：' + ref);
 }
-for (const need of ['index.html', 'web.css', 'standalone.css', 'content/viewer.css', 'content/viewer.js', 'src/core.js', 'src/worker.js', 'src/entry.js', 'icons/icon48.png']) {
+for (const need of ['index.html', 'web.css', 'standalone.css', 'content/viewer.css', 'content/viewer.js', 'src/i18n.js', 'src/core.js', 'src/worker.js', 'src/entry.js', 'icons/icon48.png']) {
   if (!fs.existsSync(path.join(OUT, need))) fail('缺少产物文件：' + need);
 }
 if (/\bchrome\./.test(fs.readFileSync(path.join(OUT, 'src/entry.js'), 'utf8'))) {

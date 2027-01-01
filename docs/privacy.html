@@ -76,7 +76,7 @@
     <div class="logo">{ J }</div>
     <div>
       <h1>Icy JSON Handle 隐私政策</h1>
-      <p class="sub">生效日期：2026-12-22 · 适用版本：1.2.0 及以后 · Effective date: 2026-12-22</p>
+      <p class="sub">生效日期：2026-12-22 · 适用版本：1.3.0 及以后 · Effective date: 2026-12-22</p>
     </div>
   </header>
 
@@ -134,7 +134,7 @@
       <li>扩展不会向开发者或任何第三方服务器发送数据。</li>
       <li>扩展仅在以下两种情况下发起请求，且均由浏览器直接完成：
         <ol>
-          <li>读取<strong>扩展安装包内</strong>的本地脚本文件（<code>src/core.js</code>、<code>src/worker.js</code>），用于在本机创建解析用 Web Worker，不涉及任何外部网络；</li>
+          <li>读取<strong>扩展安装包内</strong>的本地脚本文件（<code>src/i18n.js</code>、<code>src/core.js</code>、<code>src/worker.js</code>），用于在本机创建解析用 Web Worker，不涉及任何外部网络；</li>
           <li>当你在独立窗口中<strong>主动输入一个 http/https URL</strong> 并点击「加载 URL」时，浏览器直接请求该地址并把响应文本显示在查看器中。该请求不经过开发者服务器，扩展也不会将该地址用于其他目的。</li>
         </ol>
       </li>
@@ -145,7 +145,7 @@
     <table>
       <tr><th>权限</th><th>用途</th></tr>
       <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>仅用于在页面加载伊始（<code>document_start</code>）运行一个轻量内容脚本，检查页面 <code>document.contentType</code> 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。</td></tr>
-      <tr><td><code>scripting</code></td><td>确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 <code>content/viewer.css</code>、<code>src/core.js</code> 与 <code>content/viewer.js</code>，用于渲染树形界面。不加载任何远程代码。</td></tr>
+      <tr><td><code>scripting</code></td><td>确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 <code>content/viewer.css</code>、<code>src/i18n.js</code>、<code>src/core.js</code> 与 <code>content/viewer.js</code>，用于渲染树形界面。不加载任何远程代码。</td></tr>
       <tr><td><code>web_accessible_resources</code>（<code>content/worker-host.html</code>）</td><td>扩展源上的 Worker 桥接页：内容脚本把它作为隐藏 iframe 嵌入 JSON 页面，在扩展源内加载同包脚本创建解析用 Web Worker，避免页面 CSP 拦截 Worker 并在扩展错误页产生报错（不发起任何外部请求）。</td></tr>
     </table>
     <p>扩展没有申请 <code>tabs</code>、<code>cookies</code>、<code>webRequest</code>、<code>downloads</code>、<code>history</code>、<code>bookmarks</code>、<code>management</code> 等任何额外权限。</p>
@@ -228,7 +228,7 @@
       <li>The extension sends no data to the developer or any third-party server.</li>
       <li>Requests are made only in the following two cases, both directly by your browser:
         <ol>
-          <li>Reading <strong>bundled local scripts</strong> (<code>src/core.js</code>, <code>src/worker.js</code>) from the extension package to build an on-device Web Worker for parsing. No external network is involved.</li>
+          <li>Reading <strong>bundled local scripts</strong> (<code>src/i18n.js</code>, <code>src/core.js</code>, <code>src/worker.js</code>) from the extension package to build an on-device Web Worker for parsing. No external network is involved.</li>
           <li>When you <strong>explicitly enter an http/https URL</strong> in the popup window and click "Load URL", the browser requests that address directly and shows the response in the viewer. This request does not pass through the developer's servers, and the address is not used for any other purpose.</li>
         </ol>
       </li>
@@ -239,7 +239,7 @@
     <table>
       <tr><th>Permission</th><th>Why it is needed</th></tr>
       <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>Used solely to run a tiny content script at <code>document_start</code> that checks whether <code>document.contentType</code> is JSON. On non-JSON pages no page content is read and no viewer is injected.</td></tr>
-      <tr><td><code>scripting</code></td><td>After confirming a page is JSON, injects the bundled <code>content/viewer.css</code>, <code>src/core.js</code>, and <code>content/viewer.js</code> into that tab on demand to render the tree UI. No remote code is loaded.</td></tr>
+      <tr><td><code>scripting</code></td><td>After confirming a page is JSON, injects the bundled <code>content/viewer.css</code>, <code>src/i18n.js</code>, <code>src/core.js</code>, and <code>content/viewer.js</code> into that tab on demand to render the tree UI. No remote code is loaded.</td></tr>
       <tr><td><code>web_accessible_resources</code> (<code>content/worker-host.html</code>)</td><td>An extension-origin worker bridge page: the content script embeds it as a hidden iframe on JSON pages and creates the parsing Web Worker from bundled scripts inside the extension origin, so page CSP cannot block the Worker or leave CSP errors in the extension's error page (no external requests).</td></tr>
     </table>
     <p>The extension does not request <code>tabs</code>, <code>cookies</code>, <code>webRequest</code>, <code>downloads</code>, <code>history</code>, <code>bookmarks</code>, <code>management</code>, or any other permission.</p>

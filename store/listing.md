@@ -1,6 +1,6 @@
 # Chrome Web Store 上架文案与提审资料
 
-> 适用版本：**1.2.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
+> 适用版本：**1.3.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
 > 文中所有“中文”内容用于默认语言（简体中文），“English” 用于第二语言（英语，可选但建议填写）。
 
 ---
@@ -19,7 +19,7 @@
 - [ ] **推送代码**：把本轮新增文件（`PRIVACY.md`、`docs/`、`store/`、`scripts/`、`.gitignore` 等）提交并推送到 GitHub。
 - [ ] **开启 GitHub Pages**：仓库 `Settings → Pages → Build and deployment`，Source 选 `Deploy from a branch`，Branch 选 `main` / `/docs`，保存后访问并确认隐私政策可公开打开：
   `https://panmeibing.github.io/icy-json-handle/privacy.html`
-- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-1.2.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
+- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-1.3.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
 - [ ] **真实安装回归**：用生成的 ZIP 或“加载已解压的扩展程序”在 Chrome 中重新加载；按下方「Test instructions」走一遍（JSON 页面接管、搜索、折叠、修改、独立窗口粘贴/拖入/URL、多窗口并排）。
 - [ ] **创建商店项目**：Chrome Web Store Developer Dashboard → 新建项目 → 上传 ZIP。
 - [ ] **填写商品详情**：复制本文件 §1 的字段，上传 §2 的图片素材。
@@ -37,7 +37,7 @@
 | 简短说明（≤132 字符） | `流畅查看、搜索、折叠、复制和编辑大型 JSON：虚拟滚动 + Worker 解析，支持多开独立窗口并排对比。`（54 字符） |
 | Short description (English, ≤132 chars) | `View, search, collapse, copy, and edit huge JSON with virtual scrolling, Worker parsing, and standalone compare windows.`（120 字符） |
 | 类别 | `Developer Tools`（开发者工具） |
-| 语言 | 中文（简体）；建议再添加 English |
+| 语言 | 中文（简体）与 English；界面自动跟随浏览器语言 |
 | 官方网站 | `https://github.com/panmeibing/icy-json-handle` |
 | 支持网站 | `https://github.com/panmeibing/icy-json-handle/issues` |
 | 隐私政策网址 | `https://panmeibing.github.io/icy-json-handle/privacy.html` |
@@ -64,6 +64,7 @@ Icy JSON Handle 是一款专注大型 JSON 的浏览器查看器：即使面对�
 • 宽松 JSON：粘贴 Python 对象或 JS 对象字面量（单引号、`None` / `True` / `False`、未加引号的键、尾逗号、注释等）也能直接查看与格式化，自动输出标准 JSON。
 • 文本工具：粘贴后直接在输入框下方一键格式化（2 空格缩进）、压缩（单行）、去转义、Unicode转中文、复制全文，结果写回输入框，确认后再查看树形结构；查看器面板底部也可继续使用（超过 5 MB 的文档会提示跳过，以保证流畅）。
 • 显示选项：显示值、显示数组长度、类型图标（{} [] "" # ✓ ∅）、文件夹风格；自动适配系统深色模式。
+• 中英双语：界面自动跟随浏览器语言（中文环境显示简体中文，其他语言显示英文），入口页、查看器、帮助、按钮提示与报错信息均为对应语言。
 • 状态信息：体积 · 总行数 · 嵌套深度 · 解析耗时；超长字符串以 120 字符预览呈现，完整值可随时复制。
 • 隐私友好：所有解析与编辑都在你的浏览器本地内存中完成，不联网、不上传、不保存你的数据。
 
@@ -96,6 +97,7 @@ FEATURES
 • Forgiving JSON: paste Python objects or JS object literals (single quotes, `None` / `True` / `False`, unquoted keys, trailing commas, comments) and view or format them as standard JSON.
 • Text tools: right under the paste box, one-click Format (2-space indent), Minify, Unescape, Unicode-to-Chinese, and Copy write the result back into the input before viewing; the same tools also remain at the bottom of the viewer panel. Documents over 5 MB are skipped with a notice to stay responsive.
 • Display options: values, array lengths, type icons, folder style; automatic dark mode.
+• Bilingual UI: follows your browser language automatically (Simplified Chinese for Chinese, English otherwise) across the entry page, viewer, help, tooltips and error messages.
 • Stats: size, total lines, nesting depth, parse time. Very long strings are previewed at 120 characters; the full value is available on demand.
 • Privacy-friendly: all parsing and editing happen locally in your browser's memory. Nothing is uploaded, stored, or shared.
 
@@ -109,27 +111,21 @@ Icy JSON Handle is an independently developed extension and is not affiliated wi
 ### 版本说明（What's new，中文）
 
 ```text
-版本 1.2.0 更新
-• 全新界面：冷灰纸面 + 靛蓝主题，亮色 / 暗色双主题统一令牌；优化语法着色（对比度全部达到 4.5:1）、选中胶囊、整行悬停与面板留白，入口页与查看器风格一致。
-• 帮助与快捷键：入口页右上角新增「帮助」按钮，底部不再占用长段提示；集中展示使用提示与快捷键（含输入页与查看器），支持 Esc / 点击遮罩关闭与焦点循环。查看器面板搜索行末尾新增「?」按钮，也可直接按 ? 键查看快捷键。
-• 宽松 JSON 解析：粘贴 Python 对象或 JS 对象字面量（单引号、None / True / False、未加引号的键、数字键、尾逗号、注释、元组等）也能直接「查看 JSON」或格式化 / 压缩，输出标准 JSON；不支持的内容给出准确行列提示。
-• 网页版记住上次内容：网页版自动在本机浏览器保存最近一次输入的文本（≤ 32 MB，IndexedDB 优先、localStorage 兜底），刷新或重新打开页面自动恢复；点「清空」可一并删除。扩展独立窗口不保存任何内容。
-• 搜索下放 Worker：大文档全文搜索在 Worker 中分块执行，输入与滚动更顺畅；连续输入或切换文档自动取消旧搜索。
-• 键盘导航与无障碍：树节点支持方向键、Home/End、PageUp/PageDown、Enter/Space 操作，并补齐 tree / treeitem 语义与焦点管理。
-• 复制与可靠性：复制字符串值完整反转义；剪贴板写入失败会明确提示原因；修改节点后即使 Worker 通道崩溃降级，修改内容也不会丢失；入口页预览态收到意外输入时保护内存中的完整文本。
+版本 1.3.0 更新
+• 中英双语界面：自动跟随浏览器界面语言，中文环境显示简体中文，英文及其他语言环境显示英文；覆盖入口页、独立窗口、查看器、帮助与快捷键面板、按钮提示，以及解析 / 转换错误信息。
+• 扩展清单本地化：扩展名称、简介与工具栏提示通过 _locales 提供中英文，Chrome / Edge 会根据浏览器语言自动显示对应文案。
+• 错误信息同步语言：Worker 与后台解析失败、文本转换失败的提示与当前界面语言保持一致。
+• 其他功能保持不变：快捷键与键盘导航、搜索、折叠、编辑、宽松 JSON、文本工具、网页版记住上次内容等均照常使用。
 ```
 
 ### Release notes (English)
 
 ```text
-What's new in 1.2.0
-• Refreshed interface: a cool-gray paper + indigo theme with unified light/dark tokens, syntax colors all at 4.5:1 contrast or better, clearer selection capsules, steadier row hover, and consistent styling across entry page and viewer.
-• Help & shortcuts: a new Help button at the top-right of the entry page replaces the long footer tip and gathers usage tips plus entry-page and viewer shortcuts (Esc or backdrop to close, focus is trapped and restored). The viewer panel also has a "?" button, or press ? to open the shortcut sheet.
-• Forgiving JSON parsing: paste Python objects or JS object literals (single quotes, None / True / False, unquoted or numeric keys, trailing commas, comments, tuples) and view, format or minify them into standard JSON; unsupported expressions report an exact line/column.
-• Remember last input (web version): the hosted web version keeps your most recent text locally (up to 32 MB, IndexedDB with localStorage fallback) and restores it after a refresh or reopen; Clear deletes it. The extension's standalone window stores nothing.
-• Search in a Worker: full-text search over large documents now runs chunked inside the Worker so typing and scrolling stay smooth; stale searches are cancelled automatically.
-• Keyboard navigation & accessibility: arrow keys, Home/End, PageUp/PageDown and Enter/Space operate the tree, with proper tree/treeitem semantics and focus handling.
-• Copy & reliability: copied string values are fully unescaped; clipboard failures show a clear reason; edits survive Worker fallbacks; the entry page protects the full text when an unexpected input event arrives in preview mode.
+What's new in 1.3.0
+• Bilingual interface (Chinese & English): follows your browser language automatically — Simplified Chinese for Chinese UI, English for English and all other languages — across the entry page, standalone window, viewer, help and shortcut sheets, button tooltips, and parse/convert errors.
+• Localized extension manifest: the extension name, description and toolbar tooltip are provided in Chinese and English via _locales; Chrome/Edge picks the right one for your browser language.
+• Errors follow the UI language: Worker and background failures for parsing or text tools now report messages in the active interface language.
+• Everything else works as before: keyboard shortcuts, search, collapse, editing, forgiving JSON, text tools, and web-version restore.
 ```
 
 ---
@@ -238,7 +234,8 @@ B. Standalone windows (no browser tab required)
 4. Paste an escaped JSON text such as {\"a\":1} and click "View JSON": it is automatically unescaped and rendered (the stats line notes the auto unescape).
 5. Paste a Python-style object such as {'name': 'demo', 'ok': True, 'items': [1, 2,],} and click "View JSON": it is parsed via the forgiving parser and rendered as a tree. You can also click "Format" or "Minify" and confirm the result is standard JSON instead of an error.
 6. Click "Help" at the top-right of the entry page to see usage tips and shortcuts; inside the viewer press "/" to search, arrow keys to move, "?" for the shortcut sheet and Esc to close it.
-7. Close the window. Click the toolbar icon again to open a second window, load different JSON in each, and compare them side by side.
+7. Language check: with Chrome set to English, the entry page, viewer, help and error messages appear in English; with Chrome set to Simplified Chinese they appear in Chinese.
+8. Close the window. Click the toolbar icon again to open a second window, load different JSON in each, and compare them side by side.
 
 C. Local processing
 Open DevTools → Network and repeat steps A and B: no requests to any server are made by the extension. When testing "Load URL", only the URL entered by the tester is requested, directly by the browser.
@@ -270,6 +267,9 @@ store/screenshots/01..05*.png      5 张商店截图（1280×800）
 store/promo/small-440x280.png      小宣传图（440×280）
 store/promo/large-1400x560.png     大宣传图（1400×560，Microsoft Edge 应用商店）
 store/demo.json                    截图与演示用虚构 JSON 数据
+_locales/zh_CN/messages.json       扩展清单中文本地化（默认语言）
+_locales/en/messages.json          扩展清单英文本地化
+src/i18n.js                        中英双语界面文案与语言自动选择（扩展 / 网页版共用）
 scripts/package.mjs                打包脚本：生成可上传的 ZIP 并校验内容
 scripts/capture-screenshots.mjs    截图脚本：无头 Chrome 复现商店素材
 ```
