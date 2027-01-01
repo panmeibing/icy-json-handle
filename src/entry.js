@@ -508,7 +508,7 @@
     if (busy || transforming) return;
     setMsg('');
     const raw = pendingText != null ? pendingText : input.value;
-    if (mountText(raw, '粘贴的 JSON')) pendingText = null;
+    if (mountText(raw, '粘贴的 JSON')) { pendingText = null; pendingPreview = ''; }
   }
 
   function readFile(file) {

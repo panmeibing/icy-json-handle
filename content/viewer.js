@@ -895,8 +895,10 @@
     if (st.search.matchSet && st.search.matchSet.has(r)) cls += ' icy-match';
     if (r === st.search.curRow) cls += ' icy-cur';
 
+    // 扁平化的虚拟滚动列表：层级由 aria-level 表达，aria-selected / aria-expanded 表达状态；
+    // 不写 aria-posinset / aria-setsize（它们应描述同父节点的兄弟位置，而模型里没有该信息，
+    // 用可见行号冒充会让读屏把嵌套节点念成"第 4 个，共 20 个"）
     let h = `<div class="${cls}" id="icy-row-${i}" role="treeitem" aria-level="${st.indents[i] + 1}"` +
-      ` aria-posinset="${r + 1}" aria-setsize="${st.visible.length}"` +
       ` aria-selected="${i === st.selLine ? 'true' : 'false'}"` +
       (collapsible ? ` aria-expanded="${collapsed ? 'false' : 'true'}"` : '') +
       ` data-i="${i}" data-r="${r}" style="top:${r * ROW_H}px">`;
@@ -2039,7 +2041,13 @@
     return new Promise((resolve) => {
       const useLegacy = () => resolve(legacyCopy(s));
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(s).then(() => resolve(true), useLegacy);
+        try {
+          const p = navigator.clipboard.writeText(s);
+          if (p && typeof p.then === 'function') p.then(() => resolve(true), useLegacy);
+          else useLegacy();
+        } catch (e) {
+          useLegacy();   // 某些环境 writeText 会同步抛错
+        }
       } else {
         useLegacy();
       }
@@ -2058,7 +2066,7 @@
     let ok = false;
     try {
       ta.select();
-      ok = document.execCommand('copy');
+      ok = !!document.execCommand('copy');
     } catch (e) {
       ok = false;
     } finally {

@@ -27,7 +27,7 @@ const INCLUDE_DIRS = [
   { dir: 'src', exts: ['.js'] },
   { dir: 'icons', exts: ['.png'] },   // icon.svg 仅作矢量源，不进包
   // 多语言预留：_locales/<locale>/messages.json；目录当前可以不存在，存在时递归纳入
-  { dir: '_locales', exts: ['.json'], recursive: true, optional: true },
+  { dir: '_locales', exts: ['.json'], match: /^messages\.json$/, recursive: true, optional: true },
 ];
 
 const FORBIDDEN = [
@@ -88,7 +88,7 @@ function collectFiles(manifest) {
         if (cfg.recursive) walk(abs, rel, cfg);
         continue;
       }
-      if (cfg.exts.includes(path.extname(name))) add(rel);
+      if (cfg.exts.includes(path.extname(name)) && (!cfg.match || cfg.match.test(name))) add(rel);
     }
   };
   for (const dir of INCLUDE_DIRS) {
