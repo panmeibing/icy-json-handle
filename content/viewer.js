@@ -52,6 +52,7 @@
     transforming: false, autoUnescaped: false, txToken: 0,
     tx: null, txOverlay: null, txTitle: null, txMeta: null, txPreview: null,
     txMore: null, txMsg: null, txClose: null, txCopy: null, txDownload: null, txApply: null,
+    helpOverlay: null, helpClose: null, helpBtn: null, helpReturn: null,
     lastStart: -1, lastEnd: -1,
     selLine: -1, selParts: [], selFlags: [], selValueText: '',
     valueState: 'idle',       // idle | loading | ready | truncated | error
@@ -165,6 +166,7 @@
     st.tx = null; st.txOverlay = null; st.txTitle = null; st.txMeta = null;
     st.txPreview = null; st.txMore = null; st.txMsg = null; st.txClose = null;
     st.txCopy = null; st.txDownload = null; st.txApply = null;
+    st.helpOverlay = null; st.helpClose = null; st.helpBtn = null; st.helpReturn = null;
     st.root = null; st.body = null; st.spacer = null; st.panel = null;
     st.pathTips = null; st.toastEl = null; st.pathEl = null; st.keyEl = null;
     st.valueEl = null; st.linkEl = null; st.msgEl = null; st.countEl = null;
@@ -242,6 +244,7 @@
               <button id="icy-next" type="button" title="下一个 (Enter)">↓</button>
               <span class="icy-count" id="icy-count"></span>
               <button id="icy-raw" type="button" title="查看原始文本">原始</button>
+              <button id="icy-help" type="button" title="快捷键与使用提示 (?)" aria-haspopup="dialog" aria-controls="icy-help-overlay" aria-expanded="false" aria-label="快捷键与使用提示">?</button>
             </div>
             <div class="icy-tools3">
               <span class="icy-tools-title">文本工具</span>
@@ -269,6 +272,29 @@
             <button id="icy-tx-download" type="button" title="下载完整结果文件">下载 .json</button>
             <button id="icy-tx-apply" type="button" title="把当前文档替换为这个结果并重新解析">解析此结果</button>
             <span class="icy-tx-msg" id="icy-tx-msg"></span>
+          </div>
+        </div>
+      </div>
+      <div class="icy-tx-overlay icy-help-overlay" id="icy-help-overlay">
+        <div class="icy-tx icy-help" id="icy-help-box" role="dialog" aria-modal="true" aria-labelledby="icy-help-title">
+          <div class="icy-tx-head">
+            <span class="icy-tx-title" id="icy-help-title">快捷键帮助</span>
+            <button id="icy-help-close" type="button" title="关闭 (Esc)" aria-label="关闭">✕</button>
+          </div>
+          <div class="icy-help-body">
+            <p class="icy-help-lead">在查看器里按 <kbd>?</kbd> 可随时打开或关闭本帮助；在输入框里打字时不会触发单键快捷键。</p>
+            <ul class="icy-help-keys">
+              <li><span class="icy-keys"><kbd>/</kbd></span><span class="icy-key-desc">聚焦搜索框</span></li>
+              <li><span class="icy-keys"><kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd></span><span class="icy-key-desc">搜索框内跳到下一个 / 上一个匹配</span></li>
+              <li><span class="icy-keys"><kbd>↑</kbd> / <kbd>↓</kbd></span><span class="icy-key-desc">上移 / 下移选中行</span></li>
+              <li><span class="icy-keys"><kbd>←</kbd> / <kbd>→</kbd></span><span class="icy-key-desc">折叠 / 展开；折叠时跳到父节点，展开时进入子节点</span></li>
+              <li><span class="icy-keys"><kbd>Enter</kbd> / <kbd>Space</kbd></span><span class="icy-key-desc">折叠或展开当前容器</span></li>
+              <li><span class="icy-keys"><kbd>Home</kbd> / <kbd>End</kbd></span><span class="icy-key-desc">跳到首行 / 末行</span></li>
+              <li><span class="icy-keys"><kbd>PageUp</kbd> / <kbd>PageDown</kbd></span><span class="icy-key-desc">上翻 / 下翻一页</span></li>
+              <li><span class="icy-keys"><kbd>Alt</kbd> + <kbd>←</kbd></span><span class="icy-key-desc">返回输入页（从输入页进入查看器时）</span></li>
+              <li><span class="icy-keys"><kbd>?</kbd></span><span class="icy-key-desc">打开或关闭本帮助</span></li>
+              <li><span class="icy-keys"><kbd>Esc</kbd></span><span class="icy-key-desc">关闭弹层；在搜索框内清空搜索</span></li>
+            </ul>
           </div>
         </div>
       </div>
@@ -305,6 +331,9 @@
     st.txCopy = q('#icy-tx-copy');
     st.txDownload = q('#icy-tx-download');
     st.txApply = q('#icy-tx-apply');
+    st.helpOverlay = q('#icy-help-overlay');
+    st.helpClose = q('#icy-help-close');
+    st.helpBtn = q('#icy-help');
     wireEvents(q);
   }
 
@@ -408,11 +437,34 @@
     st.txCopy.addEventListener('click', copyTxResult);
     st.txDownload.addEventListener('click', downloadTxResult);
     st.txApply.addEventListener('click', () => { if (st.tx) reloadDocument(st.tx.text); });
+    st.helpBtn.addEventListener('click', () => openHelp(st.helpBtn));
+    st.helpClose.addEventListener('click', closeHelp);
+    st.helpOverlay.addEventListener('click', (e) => { if (e.target === st.helpOverlay) closeHelp(); });
+    // Esc：优先关闭快捷键帮助弹层，其次关闭文本工具结果弹层
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && st.txOverlay && st.txOverlay.classList.contains('show')) {
+      if (e.key === 'Escape' && isHelpOpen()) {
+        e.preventDefault();
+        closeHelp();
+      } else if (e.key === 'Escape' && st.txOverlay && st.txOverlay.classList.contains('show')) {
         e.preventDefault();
         closeTx();
       }
+    }, { signal: sig });
+    // 帮助弹层内 Tab 焦点循环
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab' || !isHelpOpen() || !st.helpOverlay) return;
+      const box = q('#icy-help-box');
+      if (!box) return;
+      const items = Array.prototype.filter.call(
+        box.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'),
+        (el) => !el.disabled && el.offsetParent !== null
+      );
+      if (!items.length) { e.preventDefault(); return; }
+      const first = items[0], last = items[items.length - 1];
+      const cur = document.activeElement;
+      if (!box.contains(cur)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && cur === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
     }, { signal: sig });
     // Alt+← 返回输入页（仅入口页模式，宿主网页接管时不拦截浏览器后退）
     document.addEventListener('keydown', (e) => {
@@ -430,12 +482,21 @@
     };
     document.addEventListener('keydown', (e) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
-      if (st.rawMode) return;
+      if (st.rawMode || isHelpOpen()) return;
       if (isEditable(document.activeElement) || isEditable(e.target)) return;
       e.preventDefault();
       // 搜索框在面板里：面板收起时先展开，否则 focus() 对 display:none 元素无效
       if (st.panelMin) togglePanel();
       st.searchInput.focus();
+    }, { signal: sig });
+    // ? 打开 / 关闭快捷键帮助（输入框内不触发）
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+      if (isEditable(document.activeElement) || isEditable(e.target)) return;
+      if (st.txOverlay && st.txOverlay.classList.contains('show')) return;
+      e.preventDefault();
+      if (isHelpOpen()) closeHelp();
+      else openHelp();
     }, { signal: sig });
   }
 
@@ -1867,6 +1928,34 @@
     st.txPreview.textContent = '';
     st.txMore.textContent = '';
     st.txMsg.textContent = '';
+  }
+
+  // 快捷键帮助弹层
+  function isHelpOpen() {
+    return !!(st.helpOverlay && st.helpOverlay.classList.contains('show'));
+  }
+
+  function openHelp(opener) {
+    if (!st.helpOverlay || isHelpOpen()) return;
+    if (opener) {
+      st.helpReturn = opener;
+    } else {
+      const ae = document.activeElement;
+      st.helpReturn = (ae && ae !== document.body) ? ae : null;
+    }
+    st.helpOverlay.classList.add('show');
+    if (st.helpBtn) st.helpBtn.setAttribute('aria-expanded', 'true');
+    try { st.helpClose.focus(); } catch (e) { /* 忽略 */ }
+  }
+
+  function closeHelp() {
+    if (!st.helpOverlay || !isHelpOpen()) return;
+    st.helpOverlay.classList.remove('show');
+    if (st.helpBtn) st.helpBtn.setAttribute('aria-expanded', 'false');
+    const back = st.helpReturn && st.helpReturn.isConnected && typeof st.helpReturn.focus === 'function'
+      ? st.helpReturn : st.helpBtn;
+    st.helpReturn = null;
+    if (back) { try { back.focus(); } catch (e) { /* 忽略 */ } }
   }
 
   function copyTxResult() {

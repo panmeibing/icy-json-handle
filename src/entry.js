@@ -727,6 +727,130 @@
     }
   });
 
+  // ---- 帮助弹层：收纳原本放在页脚的长段提示，并集中列出输入页 / 查看器快捷键 ----
+  // 内容随入口模式（网页版 / 独立窗口）区分；弹层由脚本创建，随 body 一起在进入查看器时保留、返回时恢复。
+  const HELP_TIPS = WEB ? [
+    '解析在 Web Worker 中完成，百万级大 JSON 也不阻塞页面。',
+    '支持宽松格式：Python 对象中的单引号、None / True / False、未加引号的键、尾逗号、注释等会自动转为标准 JSON，标准 JSON 仍走原生解析。',
+    '网页版会在本机浏览器保存上次输入的文本（≤ 32 MB），刷新或重新打开页面时自动恢复；点「清空」可一并清除。',
+    '所有数据只在本地处理，不会上传服务器。',
+    '加载远程 URL 受浏览器跨域（CORS）限制，目标地址需允许跨域访问，或先下载 JSON 文件再拖入。',
+  ] : [
+    '解析在 Worker 中完成，百万级大 JSON 也不阻塞窗口。',
+    '支持宽松格式：Python 对象中的单引号、None / True / False、未加引号的键、尾逗号、注释等会自动转为标准 JSON，标准 JSON 仍走原生解析。',
+    '独立窗口不会保存上次的文本，关闭窗口即释放内存；需要留存请先复制或下载。',
+    '再次点击工具栏图标可打开新的独立窗口，多开几个窗口即可并排对比 JSON。',
+  ];
+  const HELP_KEY_GROUPS = [
+    {
+      title: '输入页',
+      rows: [
+        ['<kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd>', '查看 JSON'],
+        ['<kbd>Enter</kbd>（URL 输入框）', '加载 URL'],
+      ],
+    },
+    {
+      title: '查看器',
+      rows: [
+        ['<kbd>/</kbd>', '聚焦搜索框'],
+        ['<kbd>Enter</kbd> / <kbd>Shift</kbd> + <kbd>Enter</kbd>', '搜索框内跳到下一个 / 上一个匹配'],
+        ['<kbd>↑</kbd> / <kbd>↓</kbd>', '上移 / 下移选中行'],
+        ['<kbd>←</kbd> / <kbd>→</kbd>', '折叠 / 展开；折叠时跳到父节点，展开时进入子节点'],
+        ['<kbd>Enter</kbd> / <kbd>Space</kbd>', '折叠或展开当前容器'],
+        ['<kbd>Home</kbd> / <kbd>End</kbd>', '跳到首行 / 末行'],
+        ['<kbd>PageUp</kbd> / <kbd>PageDown</kbd>', '上翻 / 下翻一页'],
+        ['<kbd>Alt</kbd> + <kbd>←</kbd>', '返回输入页'],
+        ['<kbd>?</kbd>', '打开快捷键帮助（查看器内）'],
+        ['<kbd>Esc</kbd>', '关闭弹层；在搜索框内清空搜索'],
+      ],
+    },
+  ];
+
+  function initHelp() {
+    const btn = byId('sa-help');
+    if (!btn) return;
+    const overlay = document.createElement('div');
+    overlay.className = 'sa-help-overlay';
+    overlay.id = 'sa-help-overlay';
+    const tipsHtml = HELP_TIPS.map((t) => `<li>${t}</li>`).join('');
+    const keysHtml = HELP_KEY_GROUPS.map((g) => `
+      <section class="sa-help-sec">
+        <h3>${g.title}</h3>
+        <ul class="sa-help-keys">
+          ${g.rows.map(([k, d]) => `<li><span class="sa-keys">${k}</span><span class="sa-key-desc">${d}</span></li>`).join('')}
+        </ul>
+      </section>`).join('');
+    overlay.innerHTML = `
+      <div class="sa-help" id="sa-help-box" role="dialog" aria-modal="true" aria-labelledby="sa-help-title">
+        <div class="sa-help-head">
+          <h2 id="sa-help-title">使用帮助</h2>
+          <button type="button" class="sa-help-close" id="sa-help-close" title="关闭 (Esc)" aria-label="关闭">✕</button>
+        </div>
+        <div class="sa-help-body">
+          <section class="sa-help-sec">
+            <h3>使用提示</h3>
+            <ul class="sa-help-tips">${tipsHtml}</ul>
+          </section>
+          ${keysHtml}
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const box = overlay.querySelector('#sa-help-box');
+    const closeBtn = overlay.querySelector('#sa-help-close');
+    const bodyEl = overlay.querySelector('.sa-help-body');
+    let lastFocus = null;
+    const isOpen = () => overlay.classList.contains('show');
+    const open = () => {
+      if (isOpen()) return;
+      lastFocus = btn;   // 弹层只由帮助按钮打开：关闭后焦点回到按钮
+      overlay.classList.add('show');
+      btn.setAttribute('aria-expanded', 'true');
+      if (bodyEl) bodyEl.scrollTop = 0;
+      try { closeBtn.focus(); } catch (e) { /* 忽略 */ }
+    };
+    const close = () => {
+      if (!isOpen()) return;
+      overlay.classList.remove('show');
+      btn.setAttribute('aria-expanded', 'false');
+      const back = lastFocus && lastFocus.isConnected && typeof lastFocus.focus === 'function'
+        ? lastFocus : btn;
+      lastFocus = null;
+      try { back.focus(); } catch (e) { /* 忽略 */ }
+    };
+    btn.addEventListener('click', open);
+    closeBtn.addEventListener('click', close);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    document.addEventListener('keydown', (e) => {
+      if (!isOpen()) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      // 焦点循环留在弹层内，避免 Tab 跑到背景页面
+      const items = Array.prototype.filter.call(
+        box.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'),
+        (el) => !el.disabled && el.offsetParent !== null
+      );
+      if (!items.length) { e.preventDefault(); return; }
+      const first = items[0], last = items[items.length - 1];
+      const cur = document.activeElement;
+      if (!box.contains(cur)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && cur === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && cur === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+  }
+  initHelp();
+
   // ---- 网页版：本地记住上次的文本（仅 web/index.html 启用，扩展独立窗口不保存）----
   // 存在浏览器本机 IndexedDB 的单条记录里（容量远大于 localStorage）；不可用或失败时退回 localStorage。
   // 数据只留在本机浏览器、不会上传；点「清空」、清空输入框或文本超过上限时删除记录。

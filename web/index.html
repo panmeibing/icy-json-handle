@@ -15,6 +15,10 @@
     <header class="sa-head">
       <h1>Icy JSON Handle<span class="sa-badge">网页版</span></h1>
       <p>无需安装扩展 · 粘贴文本 / 拖入文件 / 加载 URL，多开几个标签页即可并排对比 JSON</p>
+      <button id="sa-help" type="button" class="sa-help-btn" aria-haspopup="dialog" aria-controls="sa-help-overlay" aria-expanded="false" title="使用提示与快捷键">
+        <svg class="sa-help-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.2 6.2a1.85 1.85 0 1 1 2.72 1.62c-.56.3-.92.73-.92 1.38v.22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".85" fill="currentColor"/></svg>
+        <span>帮助</span>
+      </button>
     </header>
 
     <section class="sa-card" id="sa-card">
@@ -45,8 +49,6 @@
         </div>
       </div>
     </section>
-
-    <p class="sa-tip">提示：解析在 Web Worker 中完成，百万级大 JSON 也不阻塞页面；支持宽松格式（Python 对象中的单引号、None / True / False、未加引号的键、尾逗号、注释等会自动转为标准 JSON，标准 JSON 仍走原生解析）；网页版会在本机浏览器保存上次输入的文本（≤ 32 MB），刷新或重新打开页面时自动恢复，点「清空」可一并清除；所有数据只在本地处理，不会上传服务器。<br>加载远程 URL 受浏览器跨域（CORS）限制，目标地址需允许跨域访问，或先下载 JSON 文件再拖入。</p>
   </main>
 
   <script src="../src/core.js"></script>

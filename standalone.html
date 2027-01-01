@@ -14,6 +14,10 @@
     <header class="sa-head">
       <h1>Icy JSON Handle</h1>
       <p>独立窗口 · 粘贴文本 / 拖入文件 / 加载 URL；多开几个窗口即可并排对比 JSON</p>
+      <button id="sa-help" type="button" class="sa-help-btn" aria-haspopup="dialog" aria-controls="sa-help-overlay" aria-expanded="false" title="使用提示与快捷键">
+        <svg class="sa-help-ico" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.2 6.2a1.85 1.85 0 1 1 2.72 1.62c-.56.3-.92.73-.92 1.38v.22" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".85" fill="currentColor"/></svg>
+        <span>帮助</span>
+      </button>
     </header>
 
     <section class="sa-card" id="sa-card">
@@ -44,8 +48,6 @@
         </div>
       </div>
     </section>
-
-    <p class="sa-tip">提示：解析在 Worker 中完成，百万级大 JSON 也不阻塞窗口；支持宽松格式（Python 对象中的单引号、None / True / False、尾逗号、注释等会自动转为标准 JSON）；关闭窗口即释放内存。再次点击工具栏图标可打开新的独立窗口。</p>
   </main>
 
   <script src="src/core.js"></script>
