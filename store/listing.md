@@ -1,6 +1,6 @@
 # Chrome Web Store 上架文案与提审资料
 
-> 适用版本：**1.1.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
+> 适用版本：**1.2.0** · 素材与文案均由扩展真实渲染/实现生成，可直接复制到 Chrome Web Store Developer Dashboard 对应字段。
 > 文中所有“中文”内容用于默认语言（简体中文），“English” 用于第二语言（英语，可选但建议填写）。
 
 ---
@@ -19,7 +19,7 @@
 - [ ] **推送代码**：把本轮新增文件（`PRIVACY.md`、`docs/`、`store/`、`scripts/`、`.gitignore` 等）提交并推送到 GitHub。
 - [ ] **开启 GitHub Pages**：仓库 `Settings → Pages → Build and deployment`，Source 选 `Deploy from a branch`，Branch 选 `main` / `/docs`，保存后访问并确认隐私政策可公开打开：
   `https://panmeibing.github.io/icy-json-handle/privacy.html`
-- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-1.1.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
+- [ ] **打包**：在仓库根目录运行 `node scripts/package.mjs`，生成 `dist/icy-json-handle-1.2.0.zip`；确认终端输出的“文件清单”不含 `test/`、`store/`、`scripts/`、`docs/`。
 - [ ] **真实安装回归**：用生成的 ZIP 或“加载已解压的扩展程序”在 Chrome 中重新加载；按下方「Test instructions」走一遍（JSON 页面接管、搜索、折叠、修改、独立窗口粘贴/拖入/URL、多窗口并排）。
 - [ ] **创建商店项目**：Chrome Web Store Developer Dashboard → 新建项目 → 上传 ZIP。
 - [ ] **填写商品详情**：复制本文件 §1 的字段，上传 §2 的图片素材。
@@ -60,6 +60,8 @@ Icy JSON Handle 是一款专注大型 JSON 的浏览器查看器：即使面对�
 • 选中与详情面板：点击节点显示 Path / Key / Value，一键复制路径、键名或值；URL 字符串可直接点击 Link 跳转；面板可收起为右上角小方块。
 • 全文搜索：同时搜索键名与值，命中自动展开祖先，Enter / Shift+Enter 逐个跳转，按 / 快速聚焦搜索框。
 • 轻量编辑：在面板中修改节点值并写回当前查看的文档，支持多步撤销与重做；修改后自动重映射折叠状态与搜索结果。
+• 键盘导航与帮助：树内方向键移动、←/→ 折叠与父子跳转、Home/End、PageUp/PageDown、Enter/Space 折叠展开，`/` 搜索、`?` 打开快捷键帮助；入口页右上角也有「帮助」按钮集中展示使用提示与快捷键。
+• 宽松 JSON：粘贴 Python 对象或 JS 对象字面量（单引号、`None` / `True` / `False`、未加引号的键、尾逗号、注释等）也能直接查看与格式化，自动输出标准 JSON。
 • 文本工具：粘贴后直接在输入框下方一键格式化（2 空格缩进）、压缩（单行）、去转义、Unicode转中文、复制全文，结果写回输入框，确认后再查看树形结构；查看器面板底部也可继续使用（超过 5 MB 的文档会提示跳过，以保证流畅）。
 • 显示选项：显示值、显示数组长度、类型图标（{} [] "" # ✓ ∅）、文件夹风格；自动适配系统深色模式。
 • 状态信息：体积 · 总行数 · 嵌套深度 · 解析耗时；超长字符串以 120 字符预览呈现，完整值可随时复制。
@@ -90,6 +92,8 @@ FEATURES
 • Details panel: click a node to see Path / Key / Value and copy any of them; URL strings get a Link shortcut; collapse the panel into a small corner button.
 • Full-text search over keys and values: matches auto-expand their ancestors, Enter / Shift+Enter jumps between hits, press / to focus the search box.
 • Light editing: edit a node value in the panel, with multi-step undo and redo; collapse state and search results are remapped after edits.
+• Keyboard navigation & help: arrow keys move / collapse / expand, Home/End, PageUp/PageDown, Enter/Space; `/` focuses search and `?` opens the shortcut sheet; the entry page also has a Help button at the top-right.
+• Forgiving JSON: paste Python objects or JS object literals (single quotes, `None` / `True` / `False`, unquoted keys, trailing commas, comments) and view or format them as standard JSON.
 • Text tools: right under the paste box, one-click Format (2-space indent), Minify, Unescape, Unicode-to-Chinese, and Copy write the result back into the input before viewing; the same tools also remain at the bottom of the viewer panel. Documents over 5 MB are skipped with a notice to stay responsive.
 • Display options: values, array lengths, type icons, folder style; automatic dark mode.
 • Stats: size, total lines, nesting depth, parse time. Very long strings are previewed at 120 characters; the full value is available on demand.
@@ -105,27 +109,27 @@ Icy JSON Handle is an independently developed extension and is not affiliated wi
 ### 版本说明（What's new，中文）
 
 ```text
-版本 1.1.0 更新
-• 大文本粘贴更顺手：超过 256 KB 时输入框仅只读预览前 64 KB，并提示剩余数据不显示；全文仍在内存中，可正常查看、格式化与复制。
-• 新增「清空」按钮，一键重新输入。
-• 文本工具升级：输入框下方直接提供格式化、压缩、去转义、Unicode转中文和复制，结果写回输入框；大文本交给 Worker 处理不卡界面。
-• 新增「← 返回输入」返回条（Alt+←），回到输入页时自动带回当前文档。
-• 查看器优化：点击大节点不再卡顿；「原始」文本视图改为虚拟滚动；撤销/前进按钮禁用时保持占位。
-• 全新控制面板视觉：简洁、扁平、年轻化，适配浅色 / 暗色与移动端。
-• 稳定性修复：兼容严格 CSP 站点，修复从新标签页首次打开 JSON 页面的注入失败。
+版本 1.2.0 更新
+• 全新界面：冷灰纸面 + 靛蓝主题，亮色 / 暗色双主题统一令牌；优化语法着色（对比度全部达到 4.5:1）、选中胶囊、整行悬停与面板留白，入口页与查看器风格一致。
+• 帮助与快捷键：入口页右上角新增「帮助」按钮，底部不再占用长段提示；集中展示使用提示与快捷键（含输入页与查看器），支持 Esc / 点击遮罩关闭与焦点循环。查看器面板搜索行末尾新增「?」按钮，也可直接按 ? 键查看快捷键。
+• 宽松 JSON 解析：粘贴 Python 对象或 JS 对象字面量（单引号、None / True / False、未加引号的键、数字键、尾逗号、注释、元组等）也能直接「查看 JSON」或格式化 / 压缩，输出标准 JSON；不支持的内容给出准确行列提示。
+• 网页版记住上次内容：网页版自动在本机浏览器保存最近一次输入的文本（≤ 32 MB，IndexedDB 优先、localStorage 兜底），刷新或重新打开页面自动恢复；点「清空」可一并删除。扩展独立窗口不保存任何内容。
+• 搜索下放 Worker：大文档全文搜索在 Worker 中分块执行，输入与滚动更顺畅；连续输入或切换文档自动取消旧搜索。
+• 键盘导航与无障碍：树节点支持方向键、Home/End、PageUp/PageDown、Enter/Space 操作，并补齐 tree / treeitem 语义与焦点管理。
+• 复制与可靠性：复制字符串值完整反转义；剪贴板写入失败会明确提示原因；修改节点后即使 Worker 通道崩溃降级，修改内容也不会丢失；入口页预览态收到意外输入时保护内存中的完整文本。
 ```
 
 ### Release notes (English)
 
 ```text
-What's new in 1.1.0
-• Smarter large-text pasting: over 256 KB, the input shows a read-only preview of the first 64 KB and notes that the rest is hidden; the full text stays in memory for viewing, formatting and copying.
-• New Clear button to start over with one click.
-• Upgraded text tools: Format, Minify, Unescape, Unicode-to-Chinese and Copy right below the input, writing results back into it; large documents are processed in a Worker to keep the UI responsive.
-• New "← Back to input" bar (Alt+←) returns to the input screen with the current document.
-• Viewer improvements: clicking large nodes no longer stutters; the Raw view now uses virtual scrolling; Undo/Redo stay in place when disabled.
-• Refreshed control panel: clean, flat and modern, with light/dark mode and mobile support.
-• Stability fixes: works on strict-CSP sites and fixes first-open injection failures when opening JSON from a new tab.
+What's new in 1.2.0
+• Refreshed interface: a cool-gray paper + indigo theme with unified light/dark tokens, syntax colors all at 4.5:1 contrast or better, clearer selection capsules, steadier row hover, and consistent styling across entry page and viewer.
+• Help & shortcuts: a new Help button at the top-right of the entry page replaces the long footer tip and gathers usage tips plus entry-page and viewer shortcuts (Esc or backdrop to close, focus is trapped and restored). The viewer panel also has a "?" button, or press ? to open the shortcut sheet.
+• Forgiving JSON parsing: paste Python objects or JS object literals (single quotes, None / True / False, unquoted or numeric keys, trailing commas, comments, tuples) and view, format or minify them into standard JSON; unsupported expressions report an exact line/column.
+• Remember last input (web version): the hosted web version keeps your most recent text locally (up to 32 MB, IndexedDB with localStorage fallback) and restores it after a refresh or reopen; Clear deletes it. The extension's standalone window stores nothing.
+• Search in a Worker: full-text search over large documents now runs chunked inside the Worker so typing and scrolling stay smooth; stale searches are cancelled automatically.
+• Keyboard navigation & accessibility: arrow keys, Home/End, PageUp/PageDown and Enter/Space operate the tree, with proper tree/treeitem semantics and focus handling.
+• Copy & reliability: copied string values are fully unescaped; clipboard failures show a clear reason; edits survive Worker fallbacks; the entry page protects the full text when an unexpected input event arrives in preview mode.
 ```
 
 ---
@@ -196,10 +200,10 @@ This extension-origin bridge page is embedded by the content script as a hidden 
 **若后台提供“数据使用说明”文本框，可填写：**
 
 ```text
-Icy JSON Handle does not collect or transmit any user data. JSON content is read and processed locally in browser memory only when a page is served as JSON or when the user explicitly pastes/drops/loads content in the standalone window. Nothing is sent to the developer or third parties, and nothing is stored. The extension uses no cookies, localStorage, chrome.storage, analytics, or remote code.
+Icy JSON Handle does not collect or transmit any user data. JSON content is read and processed locally in browser memory only when a page is served as JSON or when the user explicitly pastes/drops/loads content in the standalone window. Nothing is sent to the developer or third parties, and nothing is stored. The extension uses no cookies, localStorage, chrome.storage, analytics, or remote code. (The hosted web version, which is not the extension, optionally saves the most recent input text in the browser's local IndexedDB — falling back to localStorage — to restore it after a reload; it is never uploaded and Clear deletes it.)
 ```
 
-> 说明：本扩展不使用 Cookie、`localStorage`、`IndexedDB`、`chrome.storage`、统计 SDK 或任何持久化存储；在扩展页面中读取 JSON 文本仅用于当前视图渲染与内存编辑。
+> 说明：本扩展不使用 Cookie、`localStorage`、`IndexedDB`、`chrome.storage`、统计 SDK 或任何持久化存储；在扩展页面中读取 JSON 文本仅用于当前视图渲染与内存编辑。仓库内另提供的**网页版**（非扩展）会为方便续用而在本机保存最近一次输入的文本（见渠道说明），扩展本体与独立窗口不保存任何内容。
 
 ### 3.4 远程代码（Remote code）
 
@@ -232,7 +236,9 @@ B. Standalone windows (no browser tab required)
 2. Paste any JSON text (e.g. {"hello":"world","items":[1,2,3]}) and click "View JSON" (or Ctrl/Cmd+Enter). The same viewer UI renders inside the window. Click "← 返回输入" at the top-left (or press Alt+←) to return to the input screen with the current document filled in, then view it again.
 3. On the entry screen, click "Format" / "Minify" / "Unescape" / "Unicode to Chinese" to the left of "Copy": the result is written back into the input box; "Copy" (next to "Clear") copies the full text (even when showing a 64 KB read-only preview), then click "View JSON" to render it. The same tools also appear at the bottom of the panel after viewing (result dialog with preview + Copy / Download .json; re-parse after unescaping). Documents over 5 MB show a notice instead of running.
 4. Paste an escaped JSON text such as {\"a\":1} and click "View JSON": it is automatically unescaped and rendered (the stats line notes the auto unescape).
-5. Close the window. Click the toolbar icon again to open a second window, load different JSON in each, and compare them side by side.
+5. Paste a Python-style object such as {'name': 'demo', 'ok': True, 'items': [1, 2,],} and click "View JSON": it is parsed via the forgiving parser and rendered as a tree. You can also click "Format" or "Minify" and confirm the result is standard JSON instead of an error.
+6. Click "Help" at the top-right of the entry page to see usage tips and shortcuts; inside the viewer press "/" to search, arrow keys to move, "?" for the shortcut sheet and Esc to close it.
+7. Close the window. Click the toolbar icon again to open a second window, load different JSON in each, and compare them side by side.
 
 C. Local processing
 Open DevTools → Network and repeat steps A and B: no requests to any server are made by the extension. When testing "Load URL", only the URL entered by the tester is requested, directly by the browser.
