@@ -222,6 +222,7 @@ _locales/            扩展清单本地化：zh_CN（默认）与 en 的 message
 icons/               16/32/48/128 图标（icon.svg 为矢量源文件）
 test/                大样本测试数据
 PRIVACY.md           隐私政策（中英双语）
+BUILD.md             构建与版本升级说明（自己重建产物 / 发新版本时改哪些地方）
 docs/                GitHub Pages：产品页与隐私政策（index.html / privacy.html）+ 上架准备说明（release.md）
 store/               上架资料：listing.md、商店截图、小/大宣传图（440×280、1400×560）、商店图标、演示数据
 scripts/             发布工具：package.mjs 打包（`--firefox` 生成 Firefox 包与 dist/firefox/）、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
