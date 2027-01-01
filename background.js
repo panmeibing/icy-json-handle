@@ -1,17 +1,52 @@
-// background.js — MV3 service worker（classic 类型，支持 importScripts）。
+// background.js — 后台脚本（Chrome MV3 service worker / Firefox MV3 事件页通用）。
 // 运行在扩展自己的源上，加载 core.js 不受页面 CORS / CSP 限制，
 // 是 content script 无法创建 Worker / 无法 fetch 时的可靠解析通道。
+// Chrome 使用 service worker，通过 importScripts 加载依赖；
+// Firefox 使用事件页，由 manifest.background.scripts 按顺序预加载同一组依赖。
 'use strict';
 
+const IS_GECKO = typeof browser !== 'undefined';
+
 let coreLoadError = '';
-try {
-  importScripts('src/i18n.js', 'src/core.js');
-} catch (e) {
-  coreLoadError = String((e && e.message) || e);
+if (typeof importScripts === 'function') {
+  try {
+    importScripts('src/i18n.js', 'src/core.js');
+  } catch (e) {
+    coreLoadError = String((e && e.message) || e);
+  }
 }
 const I18N = (typeof self !== 'undefined' && self.__ICY_I18N__) || null;
 const tr = (key, vars) => (I18N ? I18N.t(key, vars) : key);
 const CORE = (typeof self !== 'undefined' && self.__ICY_CORE__) || null;
+
+// Firefox 内置的 JSON 查看器会接管 application/json 页面（文档是 null principal，WebExtension
+// 的 content script 无法注入）。这里在 Firefox 版中把顶层 JSON 响应的 Content-Type 改为
+// text/plain，让普通页面渲染链路生效，再由 content.js 通过 icy-json-page 消息确认后接管。
+// 仅修改响应头里的 Content-Type 用于显示，不读取/阻断/转发任何请求或响应内容。
+const firefoxJsonPages = new Map(); // 't<tabId>' / 'u<url>' -> 时间戳
+const FIREFOX_JSON_TTL = 20000;
+if (IS_GECKO && chrome.webRequest && chrome.webRequest.onHeadersReceived) {
+  chrome.webRequest.onHeadersReceived.addListener((details) => {
+    if (details.type !== 'main_frame') return;
+    const headers = details.responseHeaders || [];
+    let isJson = false;
+    for (const h of headers) {
+      if (String(h.name || '').toLowerCase() !== 'content-type') continue;
+      if (/^\s*(?:application\/json|text\/json|application\/[\w.+-]*\+json)\b/i.test(String(h.value || ''))) isJson = true;
+    }
+    if (!isJson) return;
+    const now = Date.now();
+    if (details.tabId >= 0) firefoxJsonPages.set('t' + details.tabId, now);
+    if (details.url) firefoxJsonPages.set('u' + String(details.url).split('#')[0], now);
+    // 顺带清理过期标记，避免 Map 长期累积
+    for (const [k, t] of firefoxJsonPages) if (now - t > FIREFOX_JSON_TTL) firefoxJsonPages.delete(k);
+    const out = headers.map((h) => {
+      if (String(h.name || '').toLowerCase() !== 'content-type') return h;
+      return { name: h.name, value: 'text/plain; charset=utf-8' };
+    });
+    return { responseHeaders: out };
+  }, { urls: ['<all_urls>'], types: ['main_frame'] }, ['blocking', 'responseHeaders']);
+}
 
 // 点击工具栏图标：打开一个独立的解析窗口（不依赖浏览器标签页，多开即可并排对比 JSON）
 chrome.action.onClicked.addListener(() => {
@@ -73,6 +108,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
 
+  // Firefox：JSON 页面被 webRequest 改写为 text/plain 后，由 content.js 确认是否接管
+  if (msg.type === 'icy-json-page') {
+    const now = Date.now();
+    const byTab = tabId > 0 ? firefoxJsonPages.get('t' + tabId) : 0;
+    const urlKey = 'u' + String(msg.url || '').split('#')[0];
+    const byUrl = firefoxJsonPages.get(urlKey);
+    const ok = !!((byTab && now - byTab < FIREFOX_JSON_TTL) || (byUrl && now - byUrl < FIREFOX_JSON_TTL));
+    if (ok) {
+      if (tabId > 0) firefoxJsonPages.delete('t' + tabId);
+      firefoxJsonPages.delete(urlKey);
+    }
+    sendResponse({ ok });
+    return;
+  }
+
   // content.js 确认是 JSON 页面后，才按需注入查看器与样式（普通网页不加载 viewer）
   if (msg.type === 'icy-inject') {
     const tabId = sender && sender.tab && Number.isInteger(sender.tab.id) ? sender.tab.id : -1;
@@ -80,7 +130,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // 优先按消息来源的具体文档注入：从新标签页（chrome://newtab）打开链接时，
     // 目标页可能先在后台预渲染/预加载，此时按 tabId 注入会命中仍停在 chrome://newtab 的旧文档，
     // 被 Chrome 拒绝（Cannot access a chrome:// URL）；带上 documentId 则始终注入到发消息的 JSON 文档。
-    const documentId = sender && typeof sender.documentId === 'string' && sender.documentId ? sender.documentId : '';
+    // Firefox 的 scripting API 不支持 documentIds，直接按 tabId 注入（Firefox 没有 Chrome 新标签页预加载的同类问题）
+    const documentId = !IS_GECKO && sender && typeof sender.documentId === 'string' && sender.documentId ? sender.documentId : '';
     // 统一用回调 + lastError 包装成 Promise，不依赖旧版 Chrome 的 Promise 支持
     const callApi = (fn) => new Promise((resolve, reject) => {
       try {

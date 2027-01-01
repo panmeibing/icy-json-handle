@@ -14,6 +14,17 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 
+// --firefox：生成 Firefox（addons.mozilla.org）版本。
+// 与 Chrome 版共用全部源码，只替换 manifest 里平台相关的后台声明并补充 Gecko 元数据：
+//   - background.scripts（Firefox MV3 使用事件页，不支持 service_worker）
+//   - browser_specific_settings.gecko（扩展 ID、最低版本、数据收集声明）
+const FIREFOX = process.argv.includes('--firefox');
+const FIREFOX_GECKO = {
+  id: 'icy-json-handle@panmeibing.github.io',
+  strict_min_version: '140.0',
+  data_collection_permissions: { required: ['none'] },
+};
+
 // 运行时必需、但未被 manifest 直接列举的文件（由 background / standalone 使用）
 // 入口页逻辑在 src/entry.js，随 src/ 目录一并打入
 const EXTRA_FILES = [
@@ -44,6 +55,7 @@ function fail(msg) {
 function readManifestRefs(m) {
   const refs = new Set();
   if (m.background && m.background.service_worker) refs.add(m.background.service_worker);
+  for (const p of (m.background && m.background.scripts) || []) refs.add(p);
   for (const p of Object.values(m.icons || {})) refs.add(p);
   if (m.action) {
     for (const p of Object.values(m.action.default_icon || {})) refs.add(p);
@@ -254,23 +266,52 @@ try {
 if (!manifest.version) fail('manifest.json 缺少 version');
 if (manifest.version !== manifest.version.trim()) fail('manifest.version 含空白字符');
 
+if (FIREFOX) {
+  if (!manifest.background || !manifest.background.service_worker) {
+    fail('Firefox 版本需要 manifest.json 中声明 background.service_worker 作为源配置');
+  }
+  // 事件页按顺序预加载依赖，background.js 通过 globalThis.__ICY_I18N__ / __ICY_CORE__ 读取
+  manifest.background = { scripts: ['src/i18n.js', 'src/core.js', 'background.js'] };
+  // Firefox 需要 webRequest 把顶层 JSON 响应的 Content-Type 改为纯文本，绕开内置 JSON 查看器
+  manifest.permissions = Array.from(new Set([...(manifest.permissions || []), 'webRequest', 'webRequestBlocking']));
+  manifest.browser_specific_settings = { gecko: FIREFOX_GECKO };
+}
+const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
 const files = collectFiles(manifest);
-const entries = files.map((rel) => ({ name: rel, data: fs.readFileSync(path.join(ROOT, rel)) }));
+const entries = files.map((rel) => ({
+  name: rel,
+  data: rel === 'manifest.json' ? manifestBytes : fs.readFileSync(path.join(ROOT, rel)),
+}));
 const zipBuf = buildZip(entries);
 verifyZip(zipBuf, entries);
 
 fs.mkdirSync(DIST, { recursive: true });
-const outName = `icy-json-handle-${manifest.version}.zip`;
+const outName = FIREFOX
+  ? `icy-json-handle-${manifest.version}-firefox.zip`
+  : `icy-json-handle-${manifest.version}.zip`;
 const outPath = path.join(DIST, outName);
 fs.writeFileSync(outPath, zipBuf);
+
+// Firefox 版本同时输出解压目录，便于用 about:debugging 临时加载或 web-ext run
+if (FIREFOX) {
+  const outDir = path.join(DIST, 'firefox');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  for (const e of entries) {
+    const dest = path.join(outDir, e.name);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, e.data);
+  }
+}
 
 const rawTotal = entries.reduce((n, e) => n + e.data.length, 0);
 console.log(`✓ ${outName} 已生成`);
 console.log(`  位置：${path.relative(ROOT, outPath).replace(/\\/g, '/')}`);
+if (FIREFOX) console.log('  目录：dist/firefox（可直接在 Firefox about:debugging 临时加载）');
 console.log(`  版本：${manifest.version}`);
 console.log(`  大小：${(zipBuf.length / 1024).toFixed(1)} KB（原始 ${(rawTotal / 1024).toFixed(1)} KB，${entries.length} 个文件）`);
 console.log('  文件清单：');
 for (const e of entries) {
   console.log(`    ${e.name.padEnd(26)} ${(e.data.length / 1024).toFixed(1).padStart(7)} KB`);
 }
-console.log('  校验：manifest 引用完整 · 无禁止文件 · ZIP 回读 CRC/内容一致');
+console.log(`  校验：manifest 引用完整 · 无禁止文件 · ZIP 回读 CRC/内容一致${FIREFOX ? ' · Firefox 事件页后台与 Gecko 元数据已写入' : ''}`);

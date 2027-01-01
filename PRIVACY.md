@@ -1,6 +1,6 @@
 # Icy JSON Handle 隐私政策 / Privacy Policy
 
-**生效日期 / Effective date:** 2026-12-22  
+**生效日期 / Effective date:** 2027-01-01  
 **适用版本 / Applies to:** Icy JSON Handle 1.3.0 及以后版本\
 **开发者 / Developer:** Icy JSON Handle（独立开发者 / independent developer）  
 **联系方式 / Contact:** [GitHub Issues](https://github.com/panmeibing/icy-json-handle/issues)
@@ -43,11 +43,12 @@
 
 | 权限 | 用途 |
 |---|---|
-| `host_permissions: <all_urls>` | 仅用于在页面加载伊始（`document_start`）运行一个轻量内容脚本，检查页面 `document.contentType` 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。 |
+| `host_permissions: <all_urls>` | 仅用于在页面加载伊始（`document_start`）运行一个轻量内容脚本，检查页面 `document.contentType` 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。Firefox 版的主机权限属于可选权限，可在扩展设置中随时撤销或重新授予。 |
 | `scripting` | 确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 `content/viewer.css`、`src/i18n.js`、`src/core.js` 与 `content/viewer.js`，用于渲染树形界面。不加载任何远程代码。 |
 | `web_accessible_resources`（`content/worker-host.html`） | 扩展源上的 Worker 桥接页：内容脚本把它作为隐藏 iframe 嵌入 JSON 页面，在扩展源内加载同包脚本创建解析用 Web Worker，避免页面 CSP 拦截 Worker 并在扩展错误页产生报错（不发起任何外部请求）。 |
+| `webRequest` + `webRequestBlocking`（仅 Firefox 版） | 仅用于在顶层页面响应到达时检查其 `Content-Type`；当它是 `application/json`、`text/json` 或 `application/*+json` 时，把该响应的 `Content-Type` 头改写为 `text/plain; charset=utf-8`，以绕开 Firefox 内置 JSON 查看器对内容脚本注入的阻止，随后由内容脚本确认该页原本是 JSON 后接管渲染。该监听只读取顶层响应的 `Content-Type` 头并在本地改写该显示头，不读取、不存储、不发送任何请求或响应内容，也不阻断或修改任何请求。 |
 
-扩展没有申请 `tabs`、`cookies`、`webRequest`、`downloads`、`history`、`bookmarks`、`management` 等任何额外权限。
+除上述 Firefox 版专用的响应头改写权限外，扩展没有申请 `tabs`、`cookies`、`downloads`、`history`、`bookmarks`、`management` 等任何额外权限；Chrome / Edge 版不申请 `webRequest` 相关权限。
 
 ### 4. 远程代码
 
@@ -118,11 +119,12 @@ The extension's single purpose is to view, search, collapse, copy, and edit JSON
 
 | Permission | Why it is needed |
 |---|---|
-| `host_permissions: <all_urls>` | Used solely to run a tiny content script at `document_start` that checks whether `document.contentType` is JSON. On non-JSON pages no page content is read and no viewer is injected. |
+| `host_permissions: <all_urls>` | Used solely to run a tiny content script at `document_start` that checks whether `document.contentType` is JSON. On non-JSON pages no page content is read and no viewer is injected. In Firefox, host permissions are optional and can be revoked or re-granted at any time in the extension settings. |
 | `scripting` | After confirming a page is JSON, injects the bundled `content/viewer.css`, `src/i18n.js`, `src/core.js`, and `content/viewer.js` into that tab on demand to render the tree UI. No remote code is loaded. |
 | `web_accessible_resources` (`content/worker-host.html`) | An extension-origin worker bridge page: the content script embeds it as a hidden iframe on JSON pages and creates the parsing Web Worker from bundled scripts inside the extension origin, so page CSP cannot block the Worker or leave CSP errors in the extension's error page (no external requests). |
+| `webRequest` + `webRequestBlocking` (Firefox version only) | Used solely to inspect the `Content-Type` of top-level page responses; when it is `application/json`, `text/json`, or `application/*+json`, the response's `Content-Type` header is rewritten to `text/plain; charset=utf-8` so that Firefox's built-in JSON viewer does not block the content script from being injected; the content script then confirms the page was originally JSON before taking over rendering. The listener only reads the `Content-Type` header of top-level responses and rewrites that display header locally; it does not read, store, send, block, or otherwise modify any request or response content. |
 
-The extension does not request `tabs`, `cookies`, `webRequest`, `downloads`, `history`, `bookmarks`, `management`, or any other permission.
+Apart from the Firefox-only response-header rewrite permission above, the extension does not request `tabs`, `cookies`, `downloads`, `history`, `bookmarks`, `management`, or any other permission; the Chrome / Edge version does not request `webRequest` permissions.
 
 ### 4. Remote code
 

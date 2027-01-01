@@ -50,6 +50,9 @@
   const fileBtn = byId('sa-file-btn');
   const urlInput = byId('sa-url');
   const urlBtn = byId('sa-url-btn');
+  const permBox = byId('sa-perm');
+  const permBtn = byId('sa-perm-btn');
+  let hostPermGranted = null;   // null = 未检测/不适用；false = 缺少网页访问权限（Firefox MV3 默认需用户授权）
 
   const TOOL_BINDINGS = [
     ['sa-fmt', 'format'],
@@ -108,6 +111,54 @@
     msgEl.textContent = m || '';
     msgEl.classList.add('sa-info');
   };
+
+  // ---- 宿主权限（Firefox MV3 默认把 host_permissions 当可选权限，需要用户主动授予） ----
+  // Chrome 安装时已授予 <all_urls>，检测结果为 true，提示条始终隐藏；Firefox 未授权时显示提示条，
+  // 用户点击后通过 permissions.request 弹出授权提示；授权状态变化（浏览器扩展面板里撤销/开启）实时同步。
+  const extApi = !WEB && typeof chrome !== 'undefined' ? chrome : null;
+  const permsApi = extApi && extApi.permissions ? extApi.permissions : null;
+  function syncPermBox() {
+    if (permBox) permBox.hidden = hostPermGranted !== false;
+  }
+  function refreshHostPermission() {
+    if (!permsApi) return;
+    try {
+      permsApi.contains({ origins: ['<all_urls>'] }, (granted) => {
+        const err = extApi.runtime && extApi.runtime.lastError;
+        if (err) return;
+        hostPermGranted = !!granted;
+        syncPermBox();
+      });
+    } catch (e) { /* 忽略：权限 API 不可用时按已有状态运行 */ }
+  }
+  function initPermissions() {
+    if (!permsApi || !permBox) return;
+    refreshHostPermission();
+    if (permBtn) {
+      permBtn.addEventListener('click', () => {
+        try {
+          permsApi.request({ origins: ['<all_urls>'] }, (granted) => {
+            const err = extApi.runtime && extApi.runtime.lastError;
+            if (err) {
+              setMsg(tr('perm.requestFailed', { msg: err.message || String(err) }));
+              return;
+            }
+            hostPermGranted = !!granted;
+            syncPermBox();
+            if (granted) setInfo(tr('perm.granted'));
+            else setMsg(tr('perm.denied'));
+          });
+        } catch (e) {
+          setMsg(tr('perm.requestFailed', { msg: (e && e.message) || e }));
+        }
+      });
+    }
+    try {
+      if (permsApi.onAdded) permsApi.onAdded.addListener(() => { refreshHostPermission(); });
+      if (permsApi.onRemoved) permsApi.onRemoved.addListener(() => { refreshHostPermission(); });
+    } catch (e) { /* 忽略 */ }
+  }
+  initPermissions();
   const resetInputState = () => {
     pendingText = null;
     pendingPreview = '';
@@ -604,6 +655,11 @@
     }
     if (location.protocol === 'https:' && u.protocol === 'http:') {
       setMsg(tr('entry.httpsNoHttp'));
+      return;
+    }
+    if (hostPermGranted === false) {
+      setMsg(tr('entry.urlNeedPermission'));
+      if (permBtn) { try { permBtn.focus(); } catch (e) { /* 忽略 */ } }
       return;
     }
     setMsg('');

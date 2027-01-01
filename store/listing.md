@@ -143,6 +143,8 @@ What's new in 1.3.0
 | `store/promo/small-440x280.png` | 440×280 PNG | 小宣传图（Chrome / Edge **必填**） | 图标 + 名称 + 一句话卖点 |
 | `store/promo/large-1400x560.png` | 1400×560 PNG | 大宣传图（Microsoft Edge 应用商店**必填**） | 品牌卖点 + 文本工具标签 + 真实界面预览 |
 
+> Firefox 版（`node scripts/package.mjs --firefox`，见 `docs/release.md`）同样可复用本文件中的名称、简介、详细说明与截图；AMO 在线提交无需上传宣传图，Summary 限 250 字符。
+
 > 说明：Chrome Web Store 要求至少 1 张、最多 5 张截图，尺寸 1280×800 或 640×400；小宣传图 440×280 为必填。Microsoft Edge 应用商店另外要求一张大宣传图 1400×560。截图与宣传图全部由扩展真实渲染生成，演示数据为虚构内容，不含第三方素材。
 
 ---
@@ -183,6 +185,13 @@ This extension-origin bridge page is embedded by the content script as a hidden 
 ```
 
 > 若后台为每个权限提供单独输入框，按上面的分段分别粘贴即可。
+>
+> **Firefox 版补充**：`node scripts/package.mjs --firefox` 生成的 Firefox 包额外申请 `webRequest` 与 `webRequestBlocking`，仅用于把顶层 JSON 响应的 `Content-Type` 改写为 `text/plain`（Firefox 内置 JSON 查看器会阻止内容脚本注入；改写只影响显示头，不读取、不阻断、不转发请求或响应体），并在 Firefox 中由用户授予网站访问权限。Chrome / Edge 包不包含这两个权限。AMO 提交时的权限理由可填写：
+>
+> ```text
+> webRequest / webRequestBlocking (Firefox only):
+> Firefox's built-in JSON viewer prevents WebExtension content scripts from being injected into JSON documents. When a top-level page response has a JSON Content-Type (application/json, text/json, or application/*+json), the extension rewrites that response's Content-Type header to text/plain so the page renders through the normal pipeline; the content script then confirms the page was originally JSON before taking over. The listener only inspects the Content-Type header of top-level (main_frame) responses and rewrites that display header locally; it does not read, store, block, or transmit any request or response content, and no remote code or external server is involved.
+> ```
 
 ### 3.3 数据使用披露（Data usage）
 

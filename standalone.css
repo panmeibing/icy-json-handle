@@ -124,6 +124,25 @@ body {
   line-height: 1.6;
 }
 
+/* 权限提示条（Firefox MV3 宿主权限需用户手动授予时显示） */
+.sa-perm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--icy-accent-border);
+  border-radius: 12px;
+  background: var(--icy-accent-soft);
+  color: var(--icy-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.sa-perm[hidden] { display: none; }
+.sa-perm-text { flex: 1 1 240px; min-width: 0; margin: 0; }
+.sa-perm-btn { flex: 0 0 auto; height: 32px; padding: 0 12px; }
+
 .sa-help-btn {
   grid-column: 2;
   grid-row: 1 / span 2;

@@ -28,6 +28,12 @@
       "entry.toolUnescapeTitle": "去转义：还原被转义的 JSON 文本",
       "entry.toolUnicodeTitle": "Unicode转中文：把 \\uXXXX 转成中文字符",
       "entry.copyTitle": "复制当前输入框中的全部 JSON 文本（预览态复制内存中的完整内容）",
+      "perm.notice": "允许访问网页后，才能自动渲染 JSON 页面，并在独立窗口中加载任意 JSON URL。",
+      "perm.grant": "允许访问网页",
+      "perm.granted": "已允许访问网页：JSON 页面会自动渲染，也可以加载任意 JSON URL。",
+      "perm.denied": "未获得网页访问权限：仍可粘贴文本或选择文件，但不会自动渲染 JSON 页面，也无法加载 URL。",
+      "perm.requestFailed": "请求权限失败：{msg}",
+      "entry.urlNeedPermission": "尚未允许访问网页，无法加载该 URL；请先点击上方「允许访问网页」。",
       "entry.clear": "清空",
       "entry.viewJson": "查看 JSON",
       "entry.viewJsonWithSize": "查看 JSON（{size}）",
@@ -326,6 +332,12 @@
       "entry.toolUnescapeTitle": "Unescape: restore escaped JSON text",
       "entry.toolUnicodeTitle": "Unicode to Chinese: convert \\uXXXX into real characters",
       "entry.copyTitle": "Copy all JSON text in the input (in preview mode, copies the full content in memory)",
+      "perm.notice": "Allow access to web pages to render JSON pages automatically and load any JSON URL in the standalone window.",
+      "perm.grant": "Allow web access",
+      "perm.granted": "Web access granted: JSON pages render automatically and any JSON URL can be loaded.",
+      "perm.denied": "Web access not granted: you can still paste text or choose a file, but JSON pages will not render automatically and URLs cannot be loaded.",
+      "perm.requestFailed": "Could not request permission: {msg}",
+      "entry.urlNeedPermission": "Web access is not granted yet, so this URL cannot be loaded. Click \"Allow web access\" above and try again.",
       "entry.clear": "Clear",
       "entry.viewJson": "View JSON",
       "entry.viewJsonWithSize": "View JSON ({size})",
@@ -667,5 +679,13 @@
   };
 
   root.__ICY_I18N__ = api;
+  // Firefox 内容脚本沙箱里 globalThis 与 window/self 可能不是同一个全局对象：
+  // 同时挂到 self / window 上，保证注入的 viewer.js 与内容脚本都通过 window.__ICY_I18N__ 读取到。
+  if (typeof self !== 'undefined' && self !== root) {
+    try { self.__ICY_I18N__ = api; } catch (e) { /* 忽略 */ }
+  }
+  if (typeof window !== 'undefined' && window !== root) {
+    try { window.__ICY_I18N__ = api; } catch (e) { /* 忽略 */ }
+  }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

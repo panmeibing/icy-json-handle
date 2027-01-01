@@ -1,6 +1,6 @@
 # Icy JSON Handle
 
-一个为**大型 JSON** 优化的浏览器扩展（Chrome / Edge，Manifest V3），同时提供**无需安装的网页版**。
+一个为**大型 JSON** 优化的浏览器扩展（Chrome / Edge / Firefox，Manifest V3），同时提供**无需安装的网页版**。
 灵感来自 JSON-handle，但针对它"数据量大就卡死"的核心痛点重新设计了渲染架构。
 
 ## 网页版（无需安装扩展）
@@ -9,7 +9,7 @@
 网页专用外壳只有 `web/index.html` 与 `web/web.css`（入口逻辑 `src/entry.js` 与扩展独立窗口共用同一份），可部署到任何静态服务器（Nginx / GitHub Pages / 对象存储）。
 
 ```bash
-node scripts/build-web.mjs        # 生成 dist/web/（13 个文件，约 268KB）
+node scripts/build-web.mjs        # 生成 dist/web/（13 个文件，约 274KB）
 # 本地预览
 python -m http.server 8080 --directory dist/web
 ```
@@ -65,11 +65,25 @@ location ^~ /icyJsonHandle/ {
 
 ## 安装（开发者模式加载）
 
-1. 打开 Chrome，访问 `chrome://extensions/`
+### Chrome / Edge
+
+1. 打开 Chrome（Edge 访问 `edge://extensions/`），访问 `chrome://extensions/`
 2. 右上角开启「开发者模式」
 3. 点击「加载已解压的扩展程序」，选择本文件夹
 4. 访问任何返回 `Content-Type: application/json` 的 URL 即可看到效果
    （本地 `.json` 文件需要在扩展详情里开启「允许访问文件网址」）
+
+### Firefox（Firefox 140+）
+
+1. 运行 `node scripts/package.mjs --firefox`，生成 `dist/icy-json-handle-1.3.0-firefox.zip` 与解压目录 `dist/firefox/`
+2. 打开 Firefox，访问 `about:debugging#/runtime/this-firefox`
+3. 点击「临时载入附加组件…」，选择 `dist/firefox/manifest.json`
+4. 访问任何返回 JSON 的 URL 即可看到效果；正式安装需使用在 AMO 签名后的 `.xpi`（见 `docs/release.md`）
+
+> **Firefox 说明**
+> - **主机权限需用户授权**：Firefox MV3 默认把 `host_permissions` 视为可选权限。首次安装后若未授予，独立窗口顶部会显示「允许访问网页」提示条，点击并在浏览器弹层中确认即可；未授权时不会自动接管 JSON 页面，独立窗口「加载 URL」也会提示先授权。在 `about:addons` 的扩展权限里撤销/重新授予后，提示条会实时同步。
+> - **绕开内置 JSON 查看器**：Firefox 内置 JSON 查看器会阻止内容脚本注入。Firefox 版由后台在顶层 JSON 响应上把 `Content-Type` 改写为 `text/plain`（仅改写用于显示的响应头，不读取、不阻断、不转发任何请求或响应内容），内容脚本再向后台确认原本是 JSON 后才接管；普通 `text/plain` 页面不受影响。
+> - **事件页后台**：Firefox 版使用 `background.scripts` 事件页（按顺序预加载 `src/i18n.js`、`src/core.js`、`background.js`），扩展 ID 为 `icy-json-handle@panmeibing.github.io`（由 `browser_specific_settings.gecko` 声明，`strict_min_version: 140.0`）。
 
 ## 架构与性能设计
 
@@ -102,6 +116,8 @@ JSON-handle 卡顿的根因：**全量 DOM 渲染 + 主线程同步解析 + 正�
 └─────────────────────────────────────┘
 ```
 
+> Firefox 版把后台改为事件页（`manifest.background.scripts`，清单按顺序预加载 `src/i18n.js`、`src/core.js`、`background.js`，因为事件页不支持 `importScripts`），并额外申请 `webRequest` 与 `webRequestBlocking` —— 只用于上述顶层 JSON 响应 `Content-Type` 的改写（Chrome / Edge 版不申请这两个权限）。
+>
 > 注意：content script 直接 `new Worker(chrome-extension://...)` 是以页面源创建 Worker，
 > 跨源 Worker 脚本被浏览器禁止；而在页面源拼 Blob Worker 又会被站点 CSP 拦截——比如 500.com 的
 > `script-src` 未放行 `blob:`，Chrome 会拒绝创建并在扩展错误页留下一条 CSP 报错。所以 JSON 页内
@@ -183,12 +199,14 @@ cd test && npx serve .
 - [x] Chrome Web Store 上架材料（图标、隐私政策、商店文案、截图、打包脚本）
 - [x] 网页版（纯静态部署，复用查看器内核，`node scripts/build-web.mjs`）
 - [ ] 提交 Chrome Web Store 审核并发布
+- [x] Firefox 适配（`node scripts/package.mjs --firefox` 生成 `dist/icy-json-handle-1.3.0-firefox.zip` 与 `dist/firefox/`）
+- [ ] 提交 Firefox Add-ons（AMO）审核并发布
 
 ## 目录结构
 
 ```
-manifest.json        MV3 配置（仅静态注入 content.js；scripting 权限用于按需注入；action 图标打开独立窗口）
-background.js        MV3 service worker：打开独立窗口 + 按需注入查看器 + 解析通道 2 + 子树复制 / 文本转换缓存（按标签页隔离）
+manifest.json        MV3 配置（Chrome / Edge 源清单；仅静态注入 content.js；scripting 权限用于按需注入；action 图标打开独立窗口）
+background.js        MV3 后台（Chrome / Edge 为 service worker，Firefox 为事件页）：打开独立窗口 + 按需注入查看器 + 解析通道 2 + 子树复制 / 文本转换缓存（按标签页隔离）；Firefox 版额外改写顶层 JSON 响应头以绕开内置 JSON 查看器
 standalone.html      独立窗口入口页（粘贴 / 文件 / 拖拽 / URL；引入 viewer.css，渲染后由 viewer 接管页面，体验与页内接管一致）
 standalone.css       独立窗口入口页基础样式（仅扩展页面生效；响应式布局复用 web/web.css，查看器样式复用 content/viewer.css）
 content/content.js   JSON 页面探测 + 防闪烁 + 向后台申请注入 viewer
@@ -206,6 +224,6 @@ test/                大样本测试数据
 PRIVACY.md           隐私政策（中英双语）
 docs/                GitHub Pages：产品页与隐私政策（index.html / privacy.html）+ 上架准备说明（release.md）
 store/               上架资料：listing.md、商店截图、小/大宣传图（440×280、1400×560）、商店图标、演示数据
-scripts/             发布工具：package.mjs 打包、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
+scripts/             发布工具：package.mjs 打包（`--firefox` 生成 Firefox 包与 dist/firefox/）、build-web.mjs 生成网页版、capture-screenshots.mjs 生成截图（含 harness 与宣传图页面）
 web/                 网页版入口源码：index.html + web.css（响应式布局与独立窗口共用；构建时复制扩展运行时与共享入口 src/entry.js 到 dist/web）
 ```

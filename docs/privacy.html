@@ -76,7 +76,7 @@
     <div class="logo">{ J }</div>
     <div>
       <h1>Icy JSON Handle 隐私政策</h1>
-      <p class="sub">生效日期：2026-12-22 · 适用版本：1.3.0 及以后 · Effective date: 2026-12-22</p>
+      <p class="sub">生效日期：2027-01-01 · 适用版本：1.3.0 及以后 · Effective date: 2027-01-01</p>
     </div>
   </header>
 
@@ -144,11 +144,12 @@
     <h2>3. 权限用途说明</h2>
     <table>
       <tr><th>权限</th><th>用途</th></tr>
-      <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>仅用于在页面加载伊始（<code>document_start</code>）运行一个轻量内容脚本，检查页面 <code>document.contentType</code> 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。</td></tr>
+      <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>仅用于在页面加载伊始（<code>document_start</code>）运行一个轻量内容脚本，检查页面 <code>document.contentType</code> 是否为 JSON。非 JSON 页面不会读取任何页面内容，也不会注入查看器。Firefox 版的主机权限属于可选权限，可在扩展设置中随时撤销或重新授予。</td></tr>
       <tr><td><code>scripting</code></td><td>确认当前页面是 JSON 后，按需向该标签页注入安装包内置的 <code>content/viewer.css</code>、<code>src/i18n.js</code>、<code>src/core.js</code> 与 <code>content/viewer.js</code>，用于渲染树形界面。不加载任何远程代码。</td></tr>
       <tr><td><code>web_accessible_resources</code>（<code>content/worker-host.html</code>）</td><td>扩展源上的 Worker 桥接页：内容脚本把它作为隐藏 iframe 嵌入 JSON 页面，在扩展源内加载同包脚本创建解析用 Web Worker，避免页面 CSP 拦截 Worker 并在扩展错误页产生报错（不发起任何外部请求）。</td></tr>
+      <tr><td><code>webRequest</code> + <code>webRequestBlocking</code>（仅 Firefox 版）</td><td>仅用于在顶层页面响应到达时检查其 <code>Content-Type</code>；当它是 <code>application/json</code>、<code>text/json</code> 或 <code>application/*+json</code> 时，把该响应的 <code>Content-Type</code> 头改写为 <code>text/plain; charset=utf-8</code>，以绕开 Firefox 内置 JSON 查看器对内容脚本注入的阻止，随后由内容脚本确认该页原本是 JSON 后接管渲染。该监听只读取顶层响应的 <code>Content-Type</code> 头并在本地改写该显示头，不读取、不存储、不发送任何请求或响应内容，也不阻断或修改任何请求。</td></tr>
     </table>
-    <p>扩展没有申请 <code>tabs</code>、<code>cookies</code>、<code>webRequest</code>、<code>downloads</code>、<code>history</code>、<code>bookmarks</code>、<code>management</code> 等任何额外权限。</p>
+    <p>除上述 Firefox 版专用的响应头改写权限外，扩展没有申请 <code>tabs</code>、<code>cookies</code>、<code>downloads</code>、<code>history</code>、<code>bookmarks</code>、<code>management</code> 等任何额外权限；Chrome / Edge 版不申请 <code>webRequest</code> 相关权限。</p>
 
     <h2>4. 远程代码</h2>
     <p>本扩展<strong>不使用远程代码</strong>。所有可执行逻辑均随扩展安装包一同分发，不包含 <code>eval</code>、动态函数构造、远程脚本加载或由外部服务器下发的可执行内容。</p>
@@ -238,11 +239,12 @@
     <h2>3. Permission justification</h2>
     <table>
       <tr><th>Permission</th><th>Why it is needed</th></tr>
-      <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>Used solely to run a tiny content script at <code>document_start</code> that checks whether <code>document.contentType</code> is JSON. On non-JSON pages no page content is read and no viewer is injected.</td></tr>
+      <tr><td><code>host_permissions: &lt;all_urls&gt;</code></td><td>Used solely to run a tiny content script at <code>document_start</code> that checks whether <code>document.contentType</code> is JSON. On non-JSON pages no page content is read and no viewer is injected. In Firefox, host permissions are optional and can be revoked or re-granted at any time in the extension settings.</td></tr>
       <tr><td><code>scripting</code></td><td>After confirming a page is JSON, injects the bundled <code>content/viewer.css</code>, <code>src/i18n.js</code>, <code>src/core.js</code>, and <code>content/viewer.js</code> into that tab on demand to render the tree UI. No remote code is loaded.</td></tr>
       <tr><td><code>web_accessible_resources</code> (<code>content/worker-host.html</code>)</td><td>An extension-origin worker bridge page: the content script embeds it as a hidden iframe on JSON pages and creates the parsing Web Worker from bundled scripts inside the extension origin, so page CSP cannot block the Worker or leave CSP errors in the extension's error page (no external requests).</td></tr>
+      <tr><td><code>webRequest</code> + <code>webRequestBlocking</code> (Firefox version only)</td><td>Used solely to inspect the <code>Content-Type</code> of top-level page responses; when it is <code>application/json</code>, <code>text/json</code>, or <code>application/*+json</code>, the response's <code>Content-Type</code> header is rewritten to <code>text/plain; charset=utf-8</code> so that Firefox's built-in JSON viewer does not block the content script from being injected; the content script then confirms the page was originally JSON before taking over rendering. The listener only reads the <code>Content-Type</code> header of top-level responses and rewrites that display header locally; it does not read, store, send, block, or otherwise modify any request or response content.</td></tr>
     </table>
-    <p>The extension does not request <code>tabs</code>, <code>cookies</code>, <code>webRequest</code>, <code>downloads</code>, <code>history</code>, <code>bookmarks</code>, <code>management</code>, or any other permission.</p>
+    <p>Apart from the Firefox-only response-header rewrite permission above, the extension does not request <code>tabs</code>, <code>cookies</code>, <code>downloads</code>, <code>history</code>, <code>bookmarks</code>, <code>management</code>, or any other permission; the Chrome / Edge version does not request <code>webRequest</code> permissions.</p>
 
     <h2>4. Remote code</h2>
     <p>This extension <strong>does not use remote code</strong>. All executable logic ships inside the extension package; there is no <code>eval</code>, dynamic function construction, remote script loading, or executable content pushed from an external server.</p>
