@@ -57,6 +57,7 @@
 
 - 扩展没有任何持久化数据，因此不存在需要删除的账户或云端数据。
 - 查看器在内存中的临时数据（当前文档模型、最多 8 个标签页的解析结果缓存、撤销/重做历史、折叠与搜索状态）会随标签页刷新、窗口关闭、扩展重载或浏览器退出而自动清除。
+- **关于网页版（非扩展）**：托管在网站上的网页版会为了方便继续上次的工作，在你本机浏览器的 IndexedDB（不可用时退回 localStorage）保存**最近一次输入的 JSON 文本**（最多 1 条、不超过 32M 字符）。数据只存于本机浏览器、不会上传；点「清空」或清空输入框即可删除。扩展本体与独立窗口不保存任何输入内容。
 
 ### 6. 数据出售与共享
 
@@ -131,6 +132,7 @@ This extension **does not use remote code**. All executable logic ships inside t
 
 - The extension stores no persistent data, so there is no account or cloud data to delete.
 - In-memory temporary state (the current document model, a cache of up to 8 parsed tabs, undo/redo history, collapse and search state) is cleared automatically when the tab is refreshed, the window is closed, the extension is reloaded, or the browser exits.
+- **Note on the web version (not the extension)**: to make it easy to continue where you left off, the hosted web version saves the **most recent JSON text you entered** in your browser's local IndexedDB (falling back to localStorage if unavailable) — a single record of up to 32M characters. The data stays in your browser and is never uploaded; clearing the input or clicking "Clear" deletes it. The extension itself and its standalone window store nothing.
 
 ### 6. Sale and sharing of data
 

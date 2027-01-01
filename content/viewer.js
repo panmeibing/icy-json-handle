@@ -67,6 +67,8 @@
     rawRows: null, rawRowCount: 0,   // 原始文本视图虚拟行索引：rawRows[2r]=起始偏移，rawRows[2r+1]=结束偏移
     // 入口页（网页版 / 独立窗口）点「查看 JSON」时传入 onBack：查看器顶部显示返回条，可退回入口页继续编辑
     onBack: null, prevTitle: '', evAbort: null, searchDebTimer: 0, backBar: null,
+    // 网页版入口页传入 onDocChange：文档因「修改 / 撤销 / 前进 / 重新载入」变化时回传最新全文，用于本地记住上次内容
+    onDocChange: null, docChangeTimer: 0,
   };
 
   const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -85,6 +87,7 @@
     st.workerUrl = (opts && opts.workerUrl) || '';
     st.autoUnescaped = !!(opts && opts.autoUnescaped);
     st.onBack = (opts && typeof opts.onBack === 'function') ? opts.onBack : null;
+    st.onDocChange = (opts && typeof opts.onDocChange === 'function') ? opts.onDocChange : null;
     st.prevTitle = document.title;
     st.rawText = String(text == null ? '' : text);
     st.url = url || '';
@@ -120,6 +123,7 @@
   function teardownViewer() {
     st.mounted = false;
     clearTimeout(st.searchDebTimer); st.searchDebTimer = 0;
+    clearTimeout(st.docChangeTimer); st.docChangeTimer = 0;
     clearTimeout(st.msgTimer); st.msgTimer = 0;
     clearTimeout(st.toastTimer); st.toastTimer = 0;
     for (const t of flashTimers.values()) clearTimeout(t);
@@ -166,6 +170,7 @@
     st.statsEl = null; st.rawBtn = null; st.searchInput = null; st.undoBtn = null;
     st.redoBtn = null; st.toolBtns = null; st.backBar = null;
     st.onBack = null;
+    st.onDocChange = null;
     document.title = st.prevTitle || 'Icy JSON Handle';
     st.prevTitle = '';
   }
@@ -1627,6 +1632,25 @@
     updatePanel();
   }
 
+  // 文档全文发生变化时通知入口页（网页版用来更新本地记住的内容）；独立窗口 / 扩展页内模式未传回调时为空操作
+  function notifyDocChange(text) {
+    if (typeof st.onDocChange !== 'function' || typeof text !== 'string') return;
+    try { st.onDocChange(text); } catch (e) { icyLog('文档变更回调失败:', (e && e.message) || e); }
+  }
+
+  // 主线程通道的修改不随结果回传全文：稍候从当前解析结果同步出最新全文再通知，避免每次按键都全量格式化
+  function scheduleDocChangeSync() {
+    if (typeof st.onDocChange !== 'function') return;
+    clearTimeout(st.docChangeTimer);
+    st.docChangeTimer = setTimeout(() => {
+      st.docChangeTimer = 0;
+      if (!st.mounted || typeof st.onDocChange !== 'function') return;
+      syncRawText().then((text) => {
+        if (st.mounted) notifyDocChange(text);
+      }, () => { /* 取不到全文时忽略，返回输入页或下次同步再保存 */ });
+    }, 400);
+  }
+
   function sendReplace(line, text, cb) {
     // 修改前的现场：被替换节点的结束行 + 当前折叠集合（用于修改后重映射折叠状态）
     const k = st.kinds[line];
@@ -1645,9 +1669,11 @@
           st.rawText = latestText;
           st.rawBytes = -1;
           st.dirty = false;
+          notifyDocChange(latestText);
         } else {
           // 主线程通道不随结果回传全文（避免阻塞），按需再同步
           st.dirty = true;
+          scheduleDocChangeSync();
         }
       }
       cb(err, model, info);
@@ -1912,6 +1938,7 @@
     st.dirty = false; st.backBusy = false; st.rawBusy = false; st.textPromise = null;
     st.rawText = String(text == null ? '' : text);
     st.rawBytes = -1;
+    notifyDocChange(st.rawText);
     st.total = 0; st.depth = 0; st.parseMs = 0;
     st.kinds = null; st.indents = null; st.keys = null; st.previews = null;
     st.close = null; st.parent = null; st.counts = null;

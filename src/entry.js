@@ -133,6 +133,7 @@
     setInfo('已接收 ' + size + ' 大段' + source + '文本：输入框仅只读预览前 ' + fmtSize(pv.shown) +
       '（完整内容保存在内存中）；点击「查看 JSON」或按 Ctrl/⌘ + Enter 解析完整内容，或点「清空」重新输入。');
     goBtn.textContent = '查看 JSON（' + size + '）';
+    scheduleSave();
     return pv;
   };
 
@@ -257,6 +258,7 @@
       try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
       setInfo(note);
     }
+    scheduleSave();
     try { input.focus(); } catch (e) { /* 忽略 */ }
   }
 
@@ -401,6 +403,7 @@
     resetCopyFlash();
     resetInputState();
     input.value = '';
+    clearStoredText();
     input.focus();
   }
 
@@ -451,6 +454,7 @@
       try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
       setMsg('');
     }
+    persistNow(raw);
     try { input.focus(); } catch (e) { /* 忽略 */ }
   }
 
@@ -461,9 +465,13 @@
     if (!V || !V.mount) { setMsg(MODE.viewerMissingMsg); return false; }
     disposeTxWorker();
     captureEntryDom();
-    V.mount(text, label || MODE.label, Object.assign({
+    const mountOpts = Object.assign({
       standalone: true, web: WEB, workerUrl, onBack: onViewerBack,
-    }, opts || {}));
+    }, opts || {});
+    // 网页版：查看器里修改 / 撤销 / 重新载入文档后，把最新全文写回本地记住的内容
+    if (persist) mountOpts.onDocChange = (latest) => { persistNow(latest); };
+    V.mount(text, label || MODE.label, mountOpts);
+    persistNow(text);   // 记住本次查看的内容（网页版；独立窗口为空操作）
     return true;
   }
 
@@ -606,6 +614,7 @@
       input.value = text;
       try { input.setSelectionRange(text.length, text.length); } catch (err) { /* 忽略 */ }
       input.scrollTop = 0;
+      scheduleSave();
       return;
     }
     setMsg('');
@@ -627,6 +636,7 @@
       }
       return;
     }
+    scheduleSave();
     if (msgEl.textContent) setMsg('');
   });
 
@@ -678,9 +688,204 @@
       clearPending();
       input.value = t;
       input.focus();
+      scheduleSave();
       setMsg('已填入拖入的文本，按「查看 JSON」或 Ctrl/⌘ + Enter 解析。');
     }
   });
+
+  // ---- 网页版：本地记住上次的文本（仅 web/index.html 启用，扩展独立窗口不保存）----
+  // 存在浏览器本机 IndexedDB 的单条记录里（容量远大于 localStorage）；不可用或失败时退回 localStorage。
+  // 数据只留在本机浏览器、不会上传；点「清空」、清空输入框或文本超过上限时删除记录。
+  const STORE_DB = 'icy-json-handle';
+  const STORE_STORE = 'kv';
+  const STORE_KEY = 'lastText';
+  const STORE_LS_KEY = 'icy.lastText';
+  const STORE_MAX_CHARS = 32 * 1024 * 1024;     // 超过 32M 字符不保存（避免一次写入过大）
+  const STORE_LS_MAX_CHARS = 2 * 1024 * 1024;   // localStorage 约 5 MB 上限的安全值
+
+  let persist = null;
+  let lastSaved = null;     // 最近一次写入存储的内容；null 表示尚未确定（恢复读取完成前）
+  let storeLoaded = false;
+  let userTouched = false;  // 恢复读取完成前用户已操作过输入框，不再回填旧内容
+  let saveTimer = 0;
+  if (WEB) persist = createPersist();
+
+  function createPersist() {
+    let dbPromise = null;
+    const lsRead = () => {
+      try { const v = localStorage.getItem(STORE_LS_KEY); return typeof v === 'string' && v ? v : null; } catch (e) { return null; }
+    };
+    const lsRemove = () => { try { localStorage.removeItem(STORE_LS_KEY); } catch (e) { /* 忽略 */ } };
+    const lsWrite = (text) => {
+      try {
+        if (text.length > STORE_LS_MAX_CHARS) { lsRemove(); return; }
+        localStorage.setItem(STORE_LS_KEY, text);
+      } catch (e) { lsRemove(); }   // 配额不足等：清掉旧值，避免恢复出过期内容
+    };
+    function openDb() {
+      if (dbPromise) return dbPromise;
+      dbPromise = new Promise((resolve) => {
+        let settled = false;
+        const finish = (db) => { if (!settled) { settled = true; resolve(db || null); } };
+        if (typeof indexedDB === 'undefined') { finish(null); return; }
+        try {
+          const req = indexedDB.open(STORE_DB, 1);
+          req.onupgradeneeded = () => { try { req.result.createObjectStore(STORE_STORE); } catch (e) { /* 已存在 */ } };
+          req.onsuccess = () => finish(req.result);
+          req.onerror = () => finish(null);
+          req.onblocked = () => finish(null);
+          setTimeout(() => finish(null), 3000);   // 打开受阻时退回 localStorage，不阻塞入口页
+        } catch (e) { finish(null); }
+      });
+      return dbPromise;
+    }
+    function load() {
+      return openDb().then((db) => {
+        if (!db) return lsRead();
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(STORE_STORE, 'readonly');
+            let val = null;
+            tx.objectStore(STORE_STORE).get(STORE_KEY).onsuccess = (ev) => { val = ev.target.result; };
+            tx.oncomplete = () => resolve(typeof val === 'string' && val ? val : null);
+            tx.onerror = () => resolve(lsRead());
+            tx.onabort = () => resolve(lsRead());
+          } catch (e) { resolve(lsRead()); }
+        });
+      });
+    }
+    function save(text) {
+      return openDb().then((db) => {
+        if (!db) { lsWrite(text); return; }
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(STORE_STORE, 'readwrite');
+            tx.objectStore(STORE_STORE).put(text, STORE_KEY);
+            tx.oncomplete = () => { lsRemove(); resolve(); };
+            tx.onerror = tx.onabort = () => { lsWrite(text); resolve(); };
+          } catch (e) { lsWrite(text); resolve(); }
+        });
+      });
+    }
+    function clear() {
+      lsRemove();
+      return openDb().then((db) => {
+        if (!db) return;
+        return new Promise((resolve) => {
+          try {
+            const tx = db.transaction(STORE_STORE, 'readwrite');
+            tx.objectStore(STORE_STORE).delete(STORE_KEY);
+            tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+          } catch (e) { resolve(); }
+        });
+      });
+    }
+    return { load, save, clear };
+  }
+
+  const currentText = () => (pendingText != null ? pendingText : input.value);
+
+  // 立即写入（文本没变则不写）：空文本删除记录；超过上限也删除，避免下次恢复出更早的旧内容
+  function persistNow(text) {
+    if (!persist) return;
+    const t = String(text == null ? '' : text);
+    if (t === lastSaved) return;
+    if (!t) {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+      if (!storeLoaded) return;   // 恢复读取尚未结束，别把本机保存的内容清掉
+      lastSaved = '';
+      persist.clear();
+      return;
+    }
+    if (t.length > STORE_MAX_CHARS) {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+      lastSaved = '';
+      persist.clear();
+      return;
+    }
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+    lastSaved = t;
+    persist.save(t);
+  }
+
+  // 用户在输入框里打字 / 粘贴：防抖后保存当前全文（只读预览态取内存里的完整文本）
+  function scheduleSave() {
+    if (!persist) return;
+    userTouched = true;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = 0;
+      persistNow(currentText());
+    }, 500);
+  }
+
+  // 用户主动清空：无论恢复读取是否完成，都以清空为准
+  function clearStoredText() {
+    if (!persist) return;
+    storeLoaded = true;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+    lastSaved = '';
+    persist.clear();
+  }
+
+  // 把上次保存的文本填回入口页（不自动进入查看器；大文本仍为只读预览 + 内存全文）
+  function restoreText(text) {
+    if (text.length > LARGE_TEXT_LIMIT) {
+      pendingText = text;
+      const pv = buildPreview(text);
+      pendingPreview = pv.value;
+      input.readOnly = true;
+      input.classList.add('sa-preview');
+      input.value = pv.value;
+      try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
+      input.scrollTop = 0;
+      input.scrollLeft = 0;
+      goBtn.textContent = '查看 JSON（' + fmtSize(text.length) + '）';
+      setInfo('已恢复上次的内容 ' + fmtSize(text.length) + '：输入框仅只读预览前 ' + fmtSize(pv.shown) +
+        '（完整内容保存在内存中）；点「查看 JSON」解析完整内容，或点「清空」丢弃。');
+    } else {
+      resetInputState();
+      input.value = text;
+      input.scrollTop = 0;
+      input.scrollLeft = 0;
+      try { input.setSelectionRange(0, 0); } catch (e) { /* 忽略 */ }
+      setInfo('已恢复上次的内容 ' + fmtSize(text.length) + '；点「清空」可丢弃。');
+    }
+  }
+
+  function initPersist() {
+    if (!persist) return;
+    persist.load().then((text) => {
+      storeLoaded = true;
+      if (text && lastSaved == null && !userTouched) {
+        // 读取完成前用户已经开始操作（输入 / 加载 / 查看 / 清空）：不覆盖
+        if (savedNodes || busy || transforming || input.value || pendingText != null) return;
+        restoreText(text);
+        lastSaved = text;
+        return;
+      }
+      if (!text && lastSaved == null) lastSaved = '';
+      // 读取期间用户已操作过且还没写入（如刚把输入框删空）：按当前内容补写一次，避免恢复出过期记录
+      if (userTouched && lastSaved == null) persistNow(currentText());
+    }, () => {
+      storeLoaded = true;
+      if (lastSaved == null) lastSaved = '';
+    });
+  }
+
+  // 页面隐藏 / 关闭前把还没到防抖时间的输入落盘（查看器接管期间由 onDocChange 即时保存，不在此覆盖）
+  function flushEntrySave() {
+    if (!persist) return;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; }
+    if (savedNodes || !input.isConnected) return;
+    persistNow(currentText());
+  }
+  window.addEventListener('pagehide', flushEntrySave);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushEntrySave();
+  });
+
+  initPersist();
 
   // 打开窗口/页面后直接聚焦输入框，便于粘贴
   input.focus();
